@@ -1,7 +1,7 @@
 // Vault panel: folders, notes and search on the left; tabbed notes on the right, read or edited.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, ScrollHandle, EditorState, Editor } from "gpui-base";
-import { exec, readTextFile, writeTextFile, home, appHome, theme, window, checking, watchFolder, settings, shared, setShared } from "herdr";
+import { exec, readTextFile, writeTextFile, home, appHome, theme, window as herdrWindow, checking, watchFolder, settings, shared, setShared } from "herdr";
 import { exists, writeFile } from "fs/promises";
 import { scanVault, buildTree, resolveNote, readNote, isHiddenOnlyChange, errorDetail, folderRels, MAX_BYTES } from "./vault.js";
 import { DEFAULT_LAYOUT, GRIP, TREE_SHARE, clampSidebar, clampTree, keyDelta, readLayout, treeHeight } from "./layout.js";
@@ -78,7 +78,7 @@ export default class ObsidianVault extends View {
     cx.spawn((cx) => this.refresh(cx));
     this.watchVault(cx);
     cx.timer.every(FALLBACK_MS, (cx) => {
-      if (!window()?.visible) return;
+      if (!herdrWindow()?.visible) return;
       cx.spawn((cx) => this.refresh(cx));
       this.watchVault(cx);
     });
@@ -763,7 +763,14 @@ export default class ObsidianVault extends View {
 
   diagram(code, index, t) {
     const d = this.diagrams.get(diagramKey(code));
-    if (d?.status === "ready") return image(d.rel).max_w_full();
+    if (d?.status === "ready") {
+      return v_flex().id(`ob-diagram-${index}`).gap(6).children([
+        h_flex().child(this.setupButton(`ob-diagram-full-${index}`, "Fullscreen", t, () => {
+          window.open_dialog(() => this.diagramDialog(d.rel, index, t));
+        }).accessibility_label("Open diagram fullscreen")),
+        div().id(`ob-diagram-scroll-${index}`).overflow_x_scroll().child(image(d.rel).flex_none()),
+      ]);
+    }
     if (d?.status === "error") {
       return v_flex().id(`ob-diagram-${index}`).gap(6).children([
         div().text_color(t.blocked).child(d.message),
@@ -771,6 +778,15 @@ export default class ObsidianVault extends View {
       ]);
     }
     return div().id(`ob-diagram-${index}`).text_color(t.muted).child("Drawing diagram.");
+  }
+
+  diagramDialog(rel, index, t) {
+    return v_flex().size_full().p(PAD).gap(GAP).children([
+      h_flex().justify_end().child(this.setupButton(`ob-diagram-close-${index}`, "Close", t, () => {
+        window.close_dialog();
+      }).accessibility_label("Close fullscreen diagram")),
+      div().id(`ob-diagram-dialog-${index}`).flex_1().min_h(0).overflow_scroll().child(image(rel).min_w_full().flex_none()),
+    ]);
   }
 
   setupView(t) {
