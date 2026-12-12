@@ -11,7 +11,7 @@ import * as fs from "fs/promises";
 import {
   CATALOG_ARGS, MARKETPLACE_LIST_ARGS, MARKETPLACE_UPDATE_ARGS, ARM_EXPIRY_MS,
   parseCatalog, parseMarketplaceList, installArgs, updateArgs, toggleArgs, uninstallArgs, addMarketplaceArgs,
-  rowModel, filterPlugins, mcpRows, catalogRows, formatCount, thousands, lastLine, initialArm, clickRemove, expireArm,
+  rowModel, filterPlugins, mcpRows, catalogRows, catalogCount, formatCount, thousands, lastLine, initialArm, clickRemove, expireArm,
 } from "./claude.js";
 import { pluginInstallPaths, readSkills, filterSkills } from "./skills.js";
 
@@ -390,15 +390,18 @@ export default class Extensions extends View {
     const catalogRow = (a) => {
       const on = this.open === a.id;
       const working = busyKey(a.id);
-      return rowBox(`a-${a.id}`, (cx) => this.toggleOpen(a.id, cx), on)
-        .child(h_flex().gap(6).items_center().min_w(0).children([
+      return v_flex().id(`row-a-${a.id}`).flex_none().w_full().min_w(0).overflow_hidden()
+        .px(8).py(8).gap(3).border_b(1).border_color(t.border).cursor_pointer()
+        .bg(on ? t.raised : t.background).hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.toggleOpen(a.id, cx))
+        .child(h_flex().gap(8).items_center().min_w(0).children([
           div().flex_shrink(1).min_w(0).truncate().text_size(13).child(a.name),
           div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(a.marketplace),
           a.installs != null && div().flex_none().text_size(11).text_color(t.dim)
             .child(`${formatCount(a.installs)} install${a.installs === 1 ? "" : "s"}`),
           button(`install-${a.id}`, working ?? (this.arm.armed === a.id ? "Confirm install" : "Install"),
             (cx) => this.onInstallClick(a.id, cx),
-            { strong: true, disabled: Boolean(working) }),
+            { disabled: Boolean(working) }),
         ].filter(Boolean)))
         .when(Boolean(a.description), (el) => el.child(on
           ? div().text_size(11.5).line_height("16px").whitespace_normal().text_color(t.muted).child(a.description)
@@ -452,7 +455,7 @@ export default class Extensions extends View {
       }
     } else if (this.tab === "browse") {
       const cat = catalogRows(this.available, installedIds, this.query, this.limit);
-      kids.push(h_flex().px(8).py(4).gap(8).items_center().children([
+      kids.push(h_flex().px(8).pb(8).mb(4).gap(8).items_center().border_b(1).border_color(t.border).children([
         div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(`${thousands(cat.total)} plugins to install`),
         button("back-to-installed", "Back to installed", (cx) => this.setTab("plugins", cx)),
       ]));
@@ -498,7 +501,7 @@ export default class Extensions extends View {
     const counts = {
       skills: this.skills ? this.skills.length : null,
       plugins: this.installed ? installed.length : null,
-      browse: this.installed ? catalogRows(this.available, installedIds, "", 0).total : null,
+      browse: this.installed ? catalogCount(this.available, installedIds, "") : null,
       mcp: this.installed ? mcpRows(installed, "").length : null,
     };
     const tabChip = ([key, label]) => h_flex().id(`tab-${key}`).h(20).px(7).gap(4).flex_none().items_center().rounded(5)
