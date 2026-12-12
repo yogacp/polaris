@@ -215,14 +215,20 @@ export function parseCatalog(text) {
 
 // Catalog plugins not installed yet, most installed first, matched against the search. `total` is
 // how many match; `shown` is the first `limit` of them.
-export function catalogRows(available, installedIds, query, limit) {
+const catalogMatches = (available, installedIds, query) => {
   const q = (query ?? "").trim().toLowerCase();
-  const rows = available
+  return available
     .filter((a) => !installedIds.has(a.id))
-    .filter((a) => q === "" || [a.name, a.marketplace, a.description].some((f) => f.toLowerCase().includes(q)))
-    .sort((a, b) => (b.installs ?? 0) - (a.installs ?? 0) || a.id.localeCompare(b.id));
+    .filter((a) => q === "" || [a.name, a.marketplace, a.description].some((f) => f.toLowerCase().includes(q)));
+};
+
+export function catalogRows(available, installedIds, query, limit) {
+  const rows = catalogMatches(available, installedIds, query)
+    .sort((a, b) => (b.installs ?? 0) - (a.installs ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { total: rows.length, shown: rows.slice(0, limit) };
 }
+
+export const catalogCount = (available, installedIds, query) => catalogMatches(available, installedIds, query).length;
 
 // "840", "3.5k", "12k", "1.2M", as the catalog shows install counts.
 export function formatCount(n) {

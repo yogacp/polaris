@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Archive file">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ecbb84"/><stop offset="1" stop-color="#c08240"/></linearGradient>
+    <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="#fff"/>
+      <g fill="none" stroke="#000" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><g fill="#000" stroke="none"><rect x="27.5" y="25" width="4.5" height="4.5"/><rect x="32" y="29.5" width="4.5" height="4.5"/><rect x="27.5" y="34" width="4.5" height="4.5"/><rect x="32" y="38.5" width="4.5" height="4.5"/></g><rect x="27" y="44" width="10" height="7" rx="2.5" stroke-width="3"/></g>
+    </mask>
+  </defs>
+  <path mask="url(#m)" fill="url(#g)" d="M14 6 H37 L54 23 V54 A4 4 0 0 1 50 58 H14 A4 4 0 0 1 10 54 V10 A4 4 0 0 1 14 6 Z"/>
+  <path fill="#fff" fill-opacity=".42" d="M37 6 V19 A4 4 0 0 0 41 23 H54 Z"/>
+</svg>

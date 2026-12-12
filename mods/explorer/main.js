@@ -1,8 +1,9 @@
 // Folder browser for the shown space. Rows are drag sources for terminals; a right-click menu copies, pastes, renames and moves items to the Trash.
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { checking, exec, home, notify, props, run, setShared, shared, spaces, theme, window } from "herdr";
 import { crumbs, filterEntries, isSafePath, listDir, parentOf, searchNames } from "./list.js";
+import { iconPath } from "./icons.js";
 import { dragSet, emptySelection, move, pick, primaryDown, prune, selectAll } from "./selection.js";
 import { copyArgs, copyPlan, emptyMenu, entryMenu, pastePlan, renameArgs, uniqueName, validateName } from "./menu.js";
 
@@ -540,7 +541,7 @@ export default class Explorer extends View {
           })
           .child(svg("mods/explorer/icons/chevron-right.svg").size(12).text_color(t.dim))
         : div().w(16).flex_none())
-      .child(svg(`mods/explorer/icons/${entry.isDir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted));
+      .child(image(iconPath(entry)).size(16).flex_none());
     if (renaming) {
       el = el.child(div().flex_1().min_w(0)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
