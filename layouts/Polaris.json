@@ -1,0 +1,478 @@
+{
+  "id": "root",
+  "type": "row",
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "children": [
+        {
+          "id": "brand",
+          "type": "block",
+          "content": {
+            "mod": "herdr-glass-chrome"
+          },
+          "size": {
+            "px": 46
+          },
+          "window_drag": true
+        },
+        {
+          "id": "sidebar-lists",
+          "type": "column",
+          "children": [
+            {
+              "id": "spaces",
+              "type": "block",
+              "content": {
+                "mod": "spaces"
+              },
+              "size": {
+                "weight": 1
+              },
+              "min": 90
+            },
+            {
+              "id": "agents",
+              "type": "block",
+              "content": {
+                "mod": "agents"
+              },
+              "size": {
+                "weight": 1
+              },
+              "min": 90
+            }
+          ]
+        },
+        {
+          "id": "sidebar-footer",
+          "type": "block",
+          "content": {
+            "mod": "herdr-glass-chrome",
+            "props": {
+              "footer": true
+            }
+          },
+          "size": {
+            "px": 97
+          }
+        }
+      ],
+      "size": {
+        "px": 250
+      },
+      "min": 44,
+      "max": 480,
+      "background": "#1c284c80",
+      "border": {
+        "width": 1,
+        "color": "#ffffff1a"
+      },
+      "radius": 12,
+      "shadow": "lg",
+      "resizable": false
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        {
+          "id": "tabs",
+          "type": "row",
+          "children": [
+            {
+              "id": "tab-strip",
+              "type": "block",
+              "content": {
+                "mod": "herdr-glass-tabs"
+              },
+              "window_drag": true
+            }
+          ],
+          "size": {
+            "px": 42
+          },
+          "background": "#1c284c80",
+          "border": {
+            "width": 1,
+            "color": "#ffffff1a"
+          },
+          "radius": 12,
+          "shadow": "lg",
+          "resizable": false
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "children": [
+            {
+              "id": "work-main",
+              "type": "stack",
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "pane"
+                        },
+                        "reveal": "always",
+                        "height": 30,
+                        "position": "top"
+                      },
+                      "background": "#0c17334d",
+                      "border": {
+                        "width": 1,
+                        "color": "#ffffff1a"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "#f5c04a"
+                      },
+                      "radius": 12,
+                      "gap": 10,
+                      "lone": true
+                    }
+                  }
+                }
+              ],
+              "active": "main"
+            },
+            {
+              "id": "panel",
+              "type": "column",
+              "children": [
+                {
+                  "id": "panel-body",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "files",
+                      "type": "block",
+                      "content": {
+                        "mod": "files"
+                      }
+                    },
+                    {
+                      "id": "changes",
+                      "type": "block",
+                      "content": {
+                        "mod": "changes"
+                      }
+                    },
+                    {
+                      "id": "todos",
+                      "type": "block",
+                      "content": {
+                        "mod": "todo-vault"
+                      }
+                    },
+                    {
+                      "id": "obsidian",
+                      "type": "block",
+                      "content": {
+                        "mod": "obsidian-vault"
+                      }
+                    },
+                    {
+                      "id": "extensions",
+                      "type": "block",
+                      "content": {
+                        "mod": "extensions"
+                      }
+                    },
+                    {
+                      "id": "preview",
+                      "type": "block",
+                      "content": {
+                        "mod": "preview"
+                      }
+                    },
+                    {
+                      "id": "prompts",
+                      "type": "block",
+                      "content": {
+                        "mod": "chat-timeline"
+                      }
+                    },
+                    {
+                      "id": "explorer",
+                      "type": "block",
+                      "content": {
+                        "mod": "explorer"
+                      }
+                    }
+                  ],
+                  "active": "files"
+                }
+              ],
+              "size": {
+                "px": 340
+              },
+              "min": 280,
+              "max": 900,
+              "hidden": true,
+              "background": "#1c284c80",
+              "border": {
+                "width": 1,
+                "color": "#ffffff1a"
+              },
+              "radius": 12,
+              "shadow": "lg"
+            }
+          ],
+          "gap": 10
+        },
+        {
+          "id": "status",
+          "type": "block",
+          "content": {
+            "mod": "herdr-glass-status"
+          },
+          "size": {
+            "px": 30
+          },
+          "background": "#1c284c80",
+          "border": {
+            "width": 1,
+            "color": "#ffffff1a"
+          },
+          "radius": 12
+        }
+      ],
+      "gap": 10,
+      "resizable": false
+    }
+  ],
+  "background": "#00000000",
+  "padding": 10,
+  "theme": "graphite",
+  "colors": {
+    "accent": "#f5c04a",
+    "canvas": "#00000000",
+    "chrome": "#121c3a80",
+    "background": "#0c17334d",
+    "border": "#ffffff1a",
+    "dim": "#6f7fa6",
+    "muted": "#9fb0d6",
+    "foreground": "#f3f5fb",
+    "hover": "#ffffff14",
+    "selected": "#f5c04a24",
+    "raised": "#ffffff12",
+    "surface": "#1c284c80",
+    "popover": "#121c3af2",
+    "done": "#58c28b"
+  },
+  "font": "MesloLGM Nerd Font Mono",
+  "font_size": 14,
+  "font_weight": 400,
+  "terminal_line_height": 1.1200000047683716,
+  "terminal_padding": [
+    14,
+    16
+  ],
+  "terminal_opacity": 0.5,
+  "gap": 10,
+  "titlebar": "none",
+  "traffic_lights": [
+    24,
+    26
+  ],
+  "floating": [
+    {
+      "id": "better-alerts",
+      "content": {
+        "mod": "better-alerts"
+      },
+      "edge": "bottom",
+      "align": "end"
+    }
+  ],
+  "window_blur": true,
+  "title": "Polaris",
+  "options": {
+    "look": {
+      "kind": "choice",
+      "label": "Look",
+      "description": "Solid, or glass with panel opacity.",
+      "default": "glass_50",
+      "choices": [
+        {
+          "value": "solid",
+          "label": "Solid"
+        },
+        {
+          "value": "glass_0",
+          "label": "Glass 0%"
+        },
+        {
+          "value": "glass_25",
+          "label": "Glass 25%"
+        },
+        {
+          "value": "glass_50",
+          "label": "Glass 50%"
+        },
+        {
+          "value": "glass_75",
+          "label": "Glass 75%"
+        },
+        {
+          "value": "glass_100",
+          "label": "Glass 100%"
+        }
+      ],
+      "set": {
+        "solid": {
+          "sidebar": {
+            "background": "#1c284cff"
+          },
+          "tabs": {
+            "background": "#1c284cff"
+          },
+          "panel": {
+            "background": "#1c284cff"
+          },
+          "status": {
+            "background": "#1c284cff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#0c1733ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#0c1733ff"
+          }
+        },
+        "glass_0": {
+          "sidebar": {
+            "background": "#1c284c00"
+          },
+          "tabs": {
+            "background": "#1c284c00"
+          },
+          "panel": {
+            "background": "#1c284c00"
+          },
+          "status": {
+            "background": "#1c284c00"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#0c173300"
+              }
+            }
+          },
+          "root": {
+            "background": "#00000000"
+          }
+        },
+        "glass_25": {
+          "sidebar": {
+            "background": "#1c284c40"
+          },
+          "tabs": {
+            "background": "#1c284c40"
+          },
+          "panel": {
+            "background": "#1c284c40"
+          },
+          "status": {
+            "background": "#1c284c40"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#0c173340"
+              }
+            }
+          },
+          "root": {
+            "background": "#00000000"
+          }
+        },
+        "glass_50": {
+          "sidebar": {
+            "background": "#1c284c80"
+          },
+          "tabs": {
+            "background": "#1c284c80"
+          },
+          "panel": {
+            "background": "#1c284c80"
+          },
+          "status": {
+            "background": "#1c284c80"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#0c173380"
+              }
+            }
+          },
+          "root": {
+            "background": "#00000000"
+          }
+        },
+        "glass_75": {
+          "sidebar": {
+            "background": "#1c284cbf"
+          },
+          "tabs": {
+            "background": "#1c284cbf"
+          },
+          "panel": {
+            "background": "#1c284cbf"
+          },
+          "status": {
+            "background": "#1c284cbf"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#0c1733bf"
+              }
+            }
+          },
+          "root": {
+            "background": "#00000000"
+          }
+        },
+        "glass_100": {
+          "sidebar": {
+            "background": "#1c284cff"
+          },
+          "tabs": {
+            "background": "#1c284cff"
+          },
+          "panel": {
+            "background": "#1c284cff"
+          },
+          "status": {
+            "background": "#1c284cff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#0c1733ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#00000000"
+          }
+        }
+      }
+    }
+  },
+  "preview": "layouts/Polaris.png"
+}
