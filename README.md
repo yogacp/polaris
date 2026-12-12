@@ -22,6 +22,15 @@ A night-sky glass layout and a set of mods for [Herdr](https://github.com/herdrd
 | `polaris-status` | The status bar at the bottom. |
 | `preview-screen` | Holds the frames for `polaris-preview`. It shows nothing. |
 
+## Previews
+
+<table>
+<tr><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/layouts/Polaris.png" alt="Polaris layout preview"><br><code>Polaris layout</code></td><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-explorer/preview.png" alt="polaris-explorer preview"><br><code>polaris-explorer</code></td><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-obsidian-vault/preview.png" alt="polaris-obsidian-vault preview"><br><code>polaris-obsidian-vault</code></td></tr>
+<tr><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-todo-vault/preview.png" alt="polaris-todo-vault preview"><br><code>polaris-todo-vault</code></td><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-timeline/preview.png" alt="polaris-timeline preview"><br><code>polaris-timeline</code></td><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-extensions/preview.png" alt="polaris-extensions preview"><br><code>polaris-extensions</code></td></tr>
+<tr><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-preview/preview.png" alt="polaris-preview preview"><br><code>polaris-preview</code></td><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-tabs/preview.png" alt="polaris-tabs preview"><br><code>polaris-tabs</code></td><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-chrome/preview.png" alt="polaris-chrome preview"><br><code>polaris-chrome</code></td></tr>
+<tr><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/polaris-status/preview.png" alt="polaris-status preview"><br><code>polaris-status</code></td><td width="33%"><img src="https://raw.githubusercontent.com/yogacp/polaris/main/mods/preview-screen/preview.png" alt="preview-screen preview"><br><code>preview-screen</code></td></tr>
+</table>
+
 ## The look
 
 Polaris is dark navy with gold accents. The Look choice in the footer switches the panels between Solid and Glass (0 to 100 percent opacity). The default is Glass 50%.
