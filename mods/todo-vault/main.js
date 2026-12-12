@@ -1,7 +1,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Button, InputState, Input } from "gpui-base";
 import { checking, exec, home, readTextFile, writeTextFile, theme, window } from "herdr";
-import { parse, setStatus, nextStatus, addTask, locateTask, meegleFor, isMismatch, groupTasks, applyEvent } from "./todo-core.js";
+import { parse, setStatus, nextStatus, addTask, locateTask, meegleFor, isMismatch, groupTasks, applyEvent, TODO_RELATIVE } from "./todo-core.js";
 
 const GROUPS = [
   ["todo", "To do"],
@@ -9,11 +9,10 @@ const GROUPS = [
   ["done", "Done"],
 ];
 const MARKER = { todo: "[ ]", "in progress": "[/]", done: "[x]" };
-const FOLDER_SUFFIX = "/Documents/Obsidian/Eigerindo/TODO";
 
 export default class TodoVault extends View {
   init(_props, cx) {
-    this.folder = `${home()}${FOLDER_SUFFIX}`;
+    this.folder = `${home()}/${TODO_RELATIVE}`;
     this.file = `${this.folder}/todo.md`;
     this.text = undefined;
     this.errors = { read: null, save: null };

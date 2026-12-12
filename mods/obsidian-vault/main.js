@@ -10,10 +10,8 @@ import { CONTENT_MIN, DEBOUNCE_MS, RESULT_CAP, TIMEOUT_MS, contentQuery, filterN
 import { SAVE_DEBOUNCE_MS, canEdit, classifyFailure, fitsCap, saveLabel, shouldSave } from "./edit.js";
 import { splitMermaid } from "./mermaid-blocks.js";
 import { diagramKey, renderDiagram } from "./mermaid.js";
-import { OBSIDIAN_APP, OBSIDIAN_URL, setupSteps } from "./setup.js";
+import { OBSIDIAN_APP, OBSIDIAN_URL, VAULT_LABEL, VAULT_RELATIVE, setupSteps } from "./setup.js";
 
-const VAULT_RELATIVE = "Documents/Obsidian/Eigerindo";
-const VAULT_LABEL = "~/Documents/Obsidian/Eigerindo";
 const FALLBACK_MS = 60000;
 const LAYOUT_KEY = "vault.layout";
 const TREE_FALLBACK = `${Math.round(TREE_SHARE * 100)}%`;
