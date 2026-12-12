@@ -8,6 +8,9 @@ const TASK = /^- \[([ /xX])\] (.+?)\r?$/;
 const MEEGLE_ID = /^  meegle: (.+?)\s*\r?$/;
 const MEEGLE_STATE = /^  meegle-state: (Todo|Complete)\s*\r?$/;
 
+// The task file lives in the vault at this path, relative to the home folder.
+export const TODO_RELATIVE = "Documents/Obsidian/TODO";
+
 export function parse(text) {
   const lines = text.split("\n");
   const tasks = [];

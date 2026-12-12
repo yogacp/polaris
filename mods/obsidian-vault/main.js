@@ -10,10 +10,8 @@ import { CONTENT_MIN, DEBOUNCE_MS, RESULT_CAP, TIMEOUT_MS, contentQuery, filterN
 import { SAVE_DEBOUNCE_MS, canEdit, classifyFailure, fitsCap, saveLabel, shouldSave } from "./edit.js";
 import { splitMermaid } from "./mermaid-blocks.js";
 import { diagramKey, renderDiagram } from "./mermaid.js";
-import { OBSIDIAN_APP, OBSIDIAN_URL, setupSteps } from "./setup.js";
+import { OBSIDIAN_APP, OBSIDIAN_URL, VAULT_LABEL, VAULT_RELATIVE, setupSteps } from "./setup.js";
 
-const VAULT_RELATIVE = "Documents/Obsidian/Eigerindo";
-const VAULT_LABEL = "~/Documents/Obsidian/Eigerindo";
 const FALLBACK_MS = 60000;
 const LAYOUT_KEY = "vault.layout";
 const TREE_FALLBACK = `${Math.round(TREE_SHARE * 100)}%`;
@@ -21,7 +19,7 @@ const ROW = 30;
 const TOOL = 26;
 const PAD = 8;
 const GAP = 8;
-// The panel's radius (16) minus its padding (10, herdr-glass.json), so the inner corners nest.
+// The panel's radius (16) minus its padding (10, from the layout), so the inner corners nest.
 const RADIUS = 6;
 const ICONS = "mods/obsidian-vault/icons";
 const SEARCH_H = ROW;
