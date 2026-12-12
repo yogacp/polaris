@@ -2,7 +2,7 @@
 
 A night-sky glass layout and a set of mods for [Herdr](https://github.com/herdrdev/herdr-app), the desktop app for running coding agents side by side. Polaris keeps the code in view while agents write it: files, changes, notes, a to-do list, a web preview and Claude Code's plugins sit in one right-hand panel, next to the terminals.
 
-![Polaris](preview.png)
+![Polaris](layouts/Polaris.png)
 
 ## What's here
 
