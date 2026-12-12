@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
-const loaded = import("../../mods/obsidian-vault/setup.js");
+const loaded = import("../../mods/polaris-obsidian-vault/setup.js");
 
 test("the default vault is a neutral folder under the home folder", async () => {
   const { VAULT_RELATIVE, VAULT_LABEL } = await loaded;

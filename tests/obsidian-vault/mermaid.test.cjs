@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
-const loaded = import("../../mods/obsidian-vault/mermaid.js");
+const loaded = import("../../mods/polaris-obsidian-vault/mermaid.js");
 
 const APP = "/app";
 const TOOL = "/tool";

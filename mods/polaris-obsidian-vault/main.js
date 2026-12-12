@@ -21,7 +21,7 @@ const PAD = 8;
 const GAP = 8;
 // The panel's radius (16) minus its padding (10, from the layout), so the inner corners nest.
 const RADIUS = 6;
-const ICONS = "mods/obsidian-vault/icons";
+const ICONS = "mods/polaris-obsidian-vault/icons";
 const SEARCH_H = ROW;
 const TREE_HEAD_H = ROW;
 const NOTE_ERRORS = {

@@ -1,0 +1,6 @@
+{
+  "version": "0.1.0",
+  "place": "none",
+  "title": "To-do vault",
+  "palette": [{ "title": "To-do", "command": "mod.open", "args": { "name": "polaris-todo-vault" }, "words": "todo tasks meegle" }]
+}

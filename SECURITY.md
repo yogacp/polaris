@@ -12,7 +12,7 @@ Report it privately: on this repository's **Security** tab, choose **Report a vu
 
 Include:
 
-- The file or mod concerned (for example `mods/explorer/main.js`) and the version or commit.
+- The file or mod concerned (for example `mods/polaris-explorer/main.js`) and the version or commit.
 - What an attacker could do, and what they would need first (a malicious folder name, a crafted plugin, a shared layout, and so on).
 - Steps to reproduce, and the output you saw.
 - Whether you have already shared the issue with anyone else.

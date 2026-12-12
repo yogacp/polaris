@@ -539,7 +539,7 @@ export default class Explorer extends View {
             this.enter(path, cx);
             cx.notify();
           })
-          .child(svg("mods/explorer/icons/chevron-right.svg").size(12).text_color(t.dim))
+          .child(svg("mods/polaris-explorer/icons/chevron-right.svg").size(12).text_color(t.dim))
         : div().w(16).flex_none())
       .child(image(iconPath(entry)).size(16).flex_none());
     if (renaming) {

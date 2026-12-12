@@ -137,4 +137,4 @@ export function iconFor(entry) {
   return own(EXTENSIONS, ext) ?? DEFAULT_FILE;
 }
 
-export const iconPath = (entry) => `mods/explorer/icons/${iconFor(entry)}`;
+export const iconPath = (entry) => `mods/polaris-explorer/icons/${iconFor(entry)}`;

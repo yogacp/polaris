@@ -13,14 +13,14 @@ Herdr Desktop (Apache License 2.0)
 
 Lucide (ISC License)
   Source: https://lucide.dev
-  Files: mods/explorer/icon.svg, mods/explorer/icons/chevron-right.svg, and
+  Files: mods/polaris-explorer/icon.svg, mods/polaris-explorer/icons/chevron-right.svg, and
   mods/polaris-preview/icons (see mods/polaris-preview/icons/LICENSE-lucide.txt).
   Other icons in mods/ are drawn in the Lucide style for this project and are
-  not copied files (see mods/obsidian-vault/icons/LICENSE-lucide-style.txt).
+  not copied files (see mods/polaris-obsidian-vault/icons/LICENSE-lucide-style.txt).
 
 Herdr Simulator (MIT License)
   Files: mods/polaris-preview (see mods/polaris-preview/LICENSE-herdr-simulator.txt).
 
 Mermaid CLI (MIT License)
-  Not bundled. mods/obsidian-vault installs @mermaid-js/mermaid-cli 12.2.0 at
+  Not bundled. mods/polaris-obsidian-vault installs @mermaid-js/mermaid-cli 12.2.0 at
   runtime from npm when a note has a Mermaid diagram.

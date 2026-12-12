@@ -168,14 +168,14 @@
                       "id": "todos",
                       "type": "block",
                       "content": {
-                        "mod": "todo-vault"
+                        "mod": "polaris-todo-vault"
                       }
                     },
                     {
                       "id": "obsidian",
                       "type": "block",
                       "content": {
-                        "mod": "obsidian-vault"
+                        "mod": "polaris-obsidian-vault"
                       }
                     },
                     {
@@ -203,7 +203,7 @@
                       "id": "explorer",
                       "type": "block",
                       "content": {
-                        "mod": "explorer"
+                        "mod": "polaris-explorer"
                       }
                     }
                   ],
