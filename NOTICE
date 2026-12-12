@@ -1,0 +1,26 @@
+Polaris
+Copyright (c) Polaris contributors. Licensed under the MIT License (see LICENSE).
+
+This project includes material from other projects, listed below.
+
+Herdr Desktop (Apache License 2.0)
+  Source: https://github.com/herdrdev/herdr-app
+  Files: mods/polaris-status, mods/polaris-tabs, mods/polaris-chrome, and
+  the icons in mods/polaris-chrome that match Herdr's workspace-chrome mod.
+  These mods clone Herdr's shipped workspace-status, tabs and workspace-chrome
+  mods, version 0.1.18. Each changed file says what was changed in its header.
+  The license text is in LICENSE-APACHE-2.0.txt.
+
+Lucide (ISC License)
+  Source: https://lucide.dev
+  Files: mods/explorer/icon.svg, mods/explorer/icons/chevron-right.svg, and
+  mods/polaris-preview/icons (see mods/polaris-preview/icons/LICENSE-lucide.txt).
+  Other icons in mods/ are drawn in the Lucide style for this project and are
+  not copied files (see mods/obsidian-vault/icons/LICENSE-lucide-style.txt).
+
+Herdr Simulator (MIT License)
+  Files: mods/polaris-preview (see mods/polaris-preview/LICENSE-herdr-simulator.txt).
+
+Mermaid CLI (MIT License)
+  Not bundled. mods/obsidian-vault installs @mermaid-js/mermaid-cli 12.2.0 at
+  runtime from npm when a note has a Mermaid diagram.
