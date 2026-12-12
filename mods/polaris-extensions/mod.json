@@ -1,0 +1,5 @@
+{
+  "place": "right",
+  "size": 368,
+  "palette": [{ "title": "Claude Code plugins", "command": "mod.open", "args": { "name": "polaris-extensions" }, "words": "plugins uninstall claude" }]
+}
