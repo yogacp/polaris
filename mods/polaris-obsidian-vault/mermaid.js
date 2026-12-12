@@ -50,7 +50,6 @@ async function ensureTool(io, toolDir) {
 // Returns the cached image path, relative to the app's folder, so image() can load it.
 export async function renderDiagram(io, { code, appRoot, toolDir }) {
   if (code.length > MAX_SOURCE) throw new Error("the diagram is too large to draw");
-  if (!(await io.exists(CHROME))) throw new Error("Google Chrome is needed to draw diagrams");
   const key = diagramKey(code);
   const rel = `${CACHE_DIR}/${key}.png`;
   const cacheDir = `${appRoot}/${CACHE_DIR}`;

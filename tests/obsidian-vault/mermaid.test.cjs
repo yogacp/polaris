@@ -76,11 +76,22 @@ test("a new diagram is installed once, rendered to a temp file and moved into pl
   assert.equal(source[2], CODE);
 });
 
-test("the Chrome path is checked before anything is installed or written", async () => {
+test("a missing Chrome surfaces as the renderer's error, with no separate Chrome check", async () => {
   const { renderDiagram } = await loaded;
-  const io = fakeIo();
-  await assert.rejects(renderDiagram(io, { code: CODE, appRoot: APP, toolDir: TOOL }), /Google Chrome is needed/);
-  assert.deepEqual(io.calls, []);
+  const io = fakeIo({ existing: [`${TOOL}/node_modules/.bin/mmdc`], failRender: "Could not find Chrome" });
+  const asked = [];
+  const exists = io.exists;
+  io.exists = async (p) => {
+    asked.push(p);
+    return exists(p);
+  };
+  await assert.rejects(
+    renderDiagram(io, { code: CODE, appRoot: APP, toolDir: TOOL }),
+    /Mermaid could not render the diagram: Could not find Chrome/,
+  );
+  assert.equal(asked.includes(CHROME), false);
+  const puppeteer = io.calls.find((c) => c[0] === "write" && c[1].endsWith("puppeteer.json"));
+  assert.equal(JSON.parse(puppeteer[2]).executablePath, CHROME);
 });
 
 test("a render failure is reported with its stderr and leaves no final file", async () => {
