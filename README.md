@@ -1,0 +1,117 @@
+# Polaris
+
+A night-sky glass layout and a set of mods for [Herdr](https://github.com/herdrdev/herdr-app), the desktop app for running coding agents side by side. Polaris keeps the code in view while agents write it: files, changes, notes, a to-do list, a web preview and Claude Code's plugins sit in one right-hand panel, next to the terminals.
+
+![Polaris](preview.png)
+
+## What's here
+
+- **`layouts/Polaris.json`**: the layout, with a Look choice from Solid to Glass 100%.
+- **`mods/`**: the mods the layout uses. Each has a `RECIPE.md` that describes what it shows and does.
+
+| Mod | What it does |
+| --- | --- |
+| `explorer` | Folder browser with drag into chats, copy, paste, rename and Trash. Polaris file icons. |
+| `obsidian-vault` | Read and edit notes from an Obsidian vault, with Mermaid diagrams. |
+| `todo-vault` | A to-do list kept in a Markdown file in the vault. |
+| `polaris-timeline` | The prompts sent to the focused Claude Code agent. |
+| `polaris-extensions` | Claude Code plugins, marketplaces, MCP servers and skills. |
+| `polaris-preview` | A live web page (your dev server) in a headless Chrome, beside the agents. |
+| `polaris-tabs` | The tab strip and the panel buttons. |
+| `polaris-chrome` | The sidebar brand and footer, with the Appearance choice. |
+| `polaris-status` | The status bar at the bottom. |
+| `preview-screen` | Holds the frames for `polaris-preview`. It shows nothing. |
+
+## The look
+
+Polaris is dark navy with gold accents. The Look choice in the footer switches the panels between Solid and Glass (0 to 100 percent opacity). The default is Glass 50%.
+
+## The tour
+
+### Explorer
+
+Browse the folder of the space you are in. Drag a file or folder into an agent's chat to paste its path. Right-click to copy, paste, rename or move to the Trash. Cmd+C and Cmd+V copy and paste files. Move to Trash asks first.
+
+### Obsidian Vault and To-do
+
+Notes from `~/Documents/Obsidian` open in tabs, in read or edit mode. A Mermaid diagram in a note is drawn as a picture. If there is no vault folder yet, the panel shows how to install Obsidian and create one.
+
+The to-do list is `~/Documents/Obsidian/TODO/todo.md`, so the same list shows in Obsidian.
+
+### Timeline
+
+The prompts sent to the focused Claude Code agent, with its activity under each one.
+
+### Extensions
+
+Claude Code's plugins, the marketplaces they come from, the MCP servers they declare, and the skills on disk. Browse the catalogue and install a plugin. Install and remove need a second click to confirm.
+
+### Preview
+
+Your dev server in a panel, live. Click, scroll and type in it. It accepts only addresses on this computer (`localhost`, `127.0.0.1` or `[::1]`).
+
+## Install
+
+Polaris needs Herdr. Copy the files into Herdr's folder:
+
+```sh
+cp layouts/Polaris.json ~/.config/herdr-app/layouts/
+cp -R mods/* ~/.config/herdr-app/mods/
+```
+
+If a name is already taken in your Herdr folder, rename the new file or folder, and update the mod names in the layout to match. Then check each mod:
+
+```sh
+herdr-app check ~/.config/herdr-app/mods/explorer
+```
+
+Switch to the Polaris layout in Herdr. Deleting the copied files removes it, and your own layout stays as it was.
+
+### Requirements
+
+- Herdr desktop app, on macOS for the full set. Explorer uses Finder and the pasteboard, and Obsidian uses `/Applications/Obsidian.app`.
+- Google Chrome, for the Preview and for Mermaid diagrams.
+- The Claude Code CLI (`claude`), for Extensions and for the Timeline's transcripts.
+- Obsidian, optional, for the vault and to-do panels.
+- The font MesloLGM Nerd Font Mono. Without it, the layout falls back to the system monospace font.
+
+### Paths
+
+- Vault: `~/Documents/Obsidian`. Change `VAULT_RELATIVE` in `mods/obsidian-vault/setup.js` for another folder.
+- To-do: `~/Documents/Obsidian/TODO`. Change `TODO_RELATIVE` in `mods/todo-vault/todo-core.js`.
+
+## What the mods run and read
+
+Some mods use the network or run programs on purpose. Each mod's `RECIPE.md` has the full list.
+
+- **obsidian-vault** installs the Mermaid CLI (`@mermaid-js/mermaid-cli` 12.2.0, pinned) from npm the first time a diagram is drawn, and runs `grep` for search.
+- **polaris-extensions** runs the `claude` CLI and reads marketplace sources you add. Only `https://` URLs are accepted.
+- **polaris-preview** starts Chrome with a debugging port on 127.0.0.1 and talks to it only on that address.
+- **explorer** runs `osascript`, `cp`, `mv` and `find` on the paths you pick.
+- **polaris-timeline** reads the transcript files of Claude Code agents.
+
+## How the repository works
+
+- `layouts/` holds the layout. `mods/` holds one folder per mod, with a `RECIPE.md` and, where there is one, a `preview.png`.
+- `tests/` holds the Node tests. They run without Herdr:
+
+  ```sh
+  npm test
+  ```
+
+- `NOTICE` and `LICENSE-APACHE-2.0.txt` cover the mods that clone Herdr's own mods, and the Lucide-style icons.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md). Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Credits
+
+- Herdr Desktop (Apache-2.0): the `polaris-status`, `polaris-tabs` and `polaris-chrome` mods clone its shipped mods. See `NOTICE`.
+- Lucide (ISC): the icon shapes. See `NOTICE`.
+- Herdr Simulator (MIT): the frame ring in `polaris-preview`. See `mods/polaris-preview/LICENSE-herdr-simulator.txt`.
+- Mermaid CLI (MIT): installed at runtime by `obsidian-vault`, not bundled.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Third-party material keeps its own licence, as listed in [NOTICE](NOTICE).
