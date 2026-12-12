@@ -1,15 +1,11 @@
-<!-- @license lucide-static v1.90.0 - ISC -->
-<svg
-  class="lucide lucide-folder"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Folder">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd98a"/><stop offset="1" stop-color="#f5c04a"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9b24a"/><stop offset="1" stop-color="#c98f1f"/></linearGradient>
+    
+  </defs>
+  <path fill="url(#b)" d="M6 14 A4 4 0 0 1 10 10 H24 L30 16 H54 A4 4 0 0 1 58 20 V50 A4 4 0 0 1 54 54 H10 A4 4 0 0 1 6 50 Z"/>
+  <path fill="url(#g)" d="M6 24 A4 4 0 0 1 10 20 H54 A4 4 0 0 1 58 24 V50 A4 4 0 0 1 54 54 H10 A4 4 0 0 1 6 50 Z"/>
+  
 </svg>

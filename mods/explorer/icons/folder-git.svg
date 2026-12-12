@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Git folder">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd98a"/><stop offset="1" stop-color="#f5c04a"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9b24a"/><stop offset="1" stop-color="#c98f1f"/></linearGradient>
+    
+  </defs>
+  <path fill="url(#b)" d="M6 14 A4 4 0 0 1 10 10 H24 L30 16 H54 A4 4 0 0 1 58 20 V50 A4 4 0 0 1 54 54 H10 A4 4 0 0 1 6 50 Z"/>
+  <path fill="url(#g)" d="M6 24 A4 4 0 0 1 10 20 H54 A4 4 0 0 1 58 24 V50 A4 4 0 0 1 54 54 H10 A4 4 0 0 1 6 50 Z"/>
+  <g fill="none" stroke="#8a5a10" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(32 38) scale(.78) translate(-32 -38)"><circle cx="26" cy="29" r="3.6" fill="#8a5a10" stroke="none"/><circle cx="26" cy="47" r="3.6" fill="#8a5a10" stroke="none"/><circle cx="41" cy="35" r="3.6" fill="#8a5a10" stroke="none"/><path d="M26 32 V44" stroke-width="3.2"/><path d="M41 38.5 Q41 43.5 33 44 Q26 44.5 26 44" stroke-width="3.2"/></g>
+</svg>
