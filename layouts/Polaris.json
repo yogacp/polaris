@@ -10,7 +10,7 @@
           "id": "brand",
           "type": "block",
           "content": {
-            "mod": "herdr-glass-chrome"
+            "mod": "polaris-chrome"
           },
           "size": {
             "px": 46
@@ -49,7 +49,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "herdr-glass-chrome",
+            "mod": "polaris-chrome",
             "props": {
               "footer": true
             }
@@ -85,7 +85,7 @@
               "id": "tab-strip",
               "type": "block",
               "content": {
-                "mod": "herdr-glass-tabs"
+                "mod": "polaris-tabs"
               },
               "window_drag": true
             }
@@ -182,21 +182,21 @@
                       "id": "extensions",
                       "type": "block",
                       "content": {
-                        "mod": "extensions"
+                        "mod": "polaris-extensions"
                       }
                     },
                     {
                       "id": "preview",
                       "type": "block",
                       "content": {
-                        "mod": "preview"
+                        "mod": "polaris-preview"
                       }
                     },
                     {
                       "id": "prompts",
                       "type": "block",
                       "content": {
-                        "mod": "chat-timeline"
+                        "mod": "polaris-timeline"
                       }
                     },
                     {
@@ -231,7 +231,7 @@
           "id": "status",
           "type": "block",
           "content": {
-            "mod": "herdr-glass-status"
+            "mod": "polaris-status"
           },
           "size": {
             "px": 30
@@ -281,16 +281,6 @@
   "traffic_lights": [
     24,
     26
-  ],
-  "floating": [
-    {
-      "id": "better-alerts",
-      "content": {
-        "mod": "better-alerts"
-      },
-      "edge": "bottom",
-      "align": "end"
-    }
   ],
   "window_blur": true,
   "title": "Polaris",
