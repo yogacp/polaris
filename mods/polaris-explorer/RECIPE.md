@@ -50,7 +50,7 @@ A folder browser for the shown space. Drag files from it into any agent's chat t
 ## Done when
 
 1. `node --test tests/` prints `pass 51` and `fail 0`.
-2. `herdr-app check <mod folder>` prints `check passed`, and `herdr-app status` lists no errors for `explorer`.
+2. `herdr-app check <mod folder>` prints `check passed`, and `herdr-app status` lists no errors for `polaris-explorer`.
 3. In the app: the list shows the folder with folders first. Double-click a folder and Up both work, and Up stops at `/`.
 4. Typing a name in the filter finds a match in a subfolder, and the parent path is shown.
 5. Copy one file with Cmd+C, paste with Cmd+V in the same folder, and check that the copy is named `<name>_copy.<ext>`.

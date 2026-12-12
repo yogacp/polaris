@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
-const loaded = import("../../mods/obsidian-vault/setup.js");
+const loaded = import("../../mods/polaris-obsidian-vault/setup.js");
 
 test("with Obsidian installed, the install step is done and points at the vault", async () => {
   const { setupSteps } = await loaded;

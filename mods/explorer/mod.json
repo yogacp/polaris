@@ -1,5 +1,0 @@
-{
-  "place": "none",
-  "title": "Explorer",
-  "palette": [{ "title": "Explorer", "command": "mod.open", "args": { "name": "explorer" }, "words": "files explorer drag" }]
-}

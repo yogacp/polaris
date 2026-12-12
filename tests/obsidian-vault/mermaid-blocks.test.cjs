@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
-const loaded = import("../../mods/obsidian-vault/mermaid-blocks.js");
+const loaded = import("../../mods/polaris-obsidian-vault/mermaid-blocks.js");
 
 test("text without fences is one markdown segment", async () => {
   const { splitMermaid } = await loaded;

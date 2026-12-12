@@ -5,8 +5,8 @@ export const PANELS = [
   { id: "prompts", label: "Timeline", icon: "mods/polaris-timeline/icon.svg" },
   { id: "extensions", label: "Extensions", icon: "mods/polaris-extensions/icon.svg" },
   { id: "preview", label: "Preview", icon: "mods/polaris-preview/icon.svg" },
-  { id: "obsidian", label: "Vault", icon: "mods/obsidian-vault/icon.svg" },
-  { id: "explorer", label: "Explorer", icon: "mods/explorer/icon.svg" },
+  { id: "obsidian", label: "Vault", icon: "mods/polaris-obsidian-vault/icon.svg" },
+  { id: "explorer", label: "Explorer", icon: "mods/polaris-explorer/icon.svg" },
 ];
 
 export const DEFAULT_ENABLED = ["files", "changes"];

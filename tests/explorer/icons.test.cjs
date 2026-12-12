@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const explorer = path.join(__dirname, "../../mods/explorer");
-const loaded = import("../../mods/explorer/icons.js");
+const explorer = path.join(__dirname, "../../mods/polaris-explorer");
+const loaded = import("../../mods/polaris-explorer/icons.js");
 const map = JSON.parse(fs.readFileSync(path.join(explorer, "icons/icon-map.json"), "utf8"));
 const file = (name) => ({ name, isDir: false });
 const folder = (name) => ({ name, isDir: true });

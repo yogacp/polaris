@@ -17,7 +17,7 @@ npm test                               # the tests under tests/
 herdr-app check mods/<name>            # the Herdr check for one mod
 ```
 
-The tests run without Herdr. The mod files import from `herdr` and `gpui-kit` only when Herdr loads them, so keep logic that the tests need in a separate module with no Herdr imports (see `mods/explorer/icons.js` for an example).
+The tests run without Herdr. The mod files import from `herdr` and `gpui-kit` only when Herdr loads them, so keep logic that the tests need in a separate module with no Herdr imports (see `mods/polaris-explorer/icons.js` for an example).
 
 ## Making a change
 

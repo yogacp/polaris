@@ -11,9 +11,9 @@ A night-sky glass layout and a set of mods for [Herdr](https://github.com/herdrd
 
 | Mod | What it does |
 | --- | --- |
-| `explorer` | Folder browser with drag into chats, copy, paste, rename and Trash. Polaris file icons. |
-| `obsidian-vault` | Read and edit notes from an Obsidian vault, with Mermaid diagrams. |
-| `todo-vault` | A to-do list kept in a Markdown file in the vault. |
+| `polaris-explorer` | Folder browser with drag into chats, copy, paste, rename and Trash. Polaris file icons. |
+| `polaris-obsidian-vault` | Read and edit notes from an Obsidian vault, with Mermaid diagrams. |
+| `polaris-todo-vault` | A to-do list kept in a Markdown file in the vault. |
 | `polaris-timeline` | The prompts sent to the focused Claude Code agent. |
 | `polaris-extensions` | Claude Code plugins, marketplaces, MCP servers and skills. |
 | `polaris-preview` | A live web page (your dev server) in a headless Chrome, beside the agents. |
@@ -62,7 +62,7 @@ cp -R mods/* ~/.config/herdr-app/mods/
 If a name is already taken in your Herdr folder, rename the new file or folder, and update the mod names in the layout to match. Then check each mod:
 
 ```sh
-herdr-app check ~/.config/herdr-app/mods/explorer
+herdr-app check ~/.config/herdr-app/mods/polaris-explorer
 ```
 
 Switch to the Polaris layout in Herdr. Deleting the copied files removes it, and your own layout stays as it was.
@@ -77,17 +77,17 @@ Switch to the Polaris layout in Herdr. Deleting the copied files removes it, and
 
 ### Paths
 
-- Vault: `~/Documents/Obsidian`. Change `VAULT_RELATIVE` in `mods/obsidian-vault/setup.js` for another folder.
-- To-do: `~/Documents/Obsidian/TODO`. Change `TODO_RELATIVE` in `mods/todo-vault/todo-core.js`.
+- Vault: `~/Documents/Obsidian`. Change `VAULT_RELATIVE` in `mods/polaris-obsidian-vault/setup.js` for another folder.
+- To-do: `~/Documents/Obsidian/TODO`. Change `TODO_RELATIVE` in `mods/polaris-todo-vault/todo-core.js`.
 
 ## What the mods run and read
 
 Some mods use the network or run programs on purpose. Each mod's `RECIPE.md` has the full list.
 
-- **obsidian-vault** installs the Mermaid CLI (`@mermaid-js/mermaid-cli` 12.2.0, pinned) from npm the first time a diagram is drawn, and runs `grep` for search.
+- **polaris-obsidian-vault** installs the Mermaid CLI (`@mermaid-js/mermaid-cli` 12.2.0, pinned) from npm the first time a diagram is drawn, and runs `grep` for search.
 - **polaris-extensions** runs the `claude` CLI and reads marketplace sources you add. Only `https://` URLs are accepted.
 - **polaris-preview** starts Chrome with a debugging port on 127.0.0.1 and talks to it only on that address.
-- **explorer** runs `osascript`, `cp`, `mv` and `find` on the paths you pick.
+- **polaris-explorer** runs `osascript`, `cp`, `mv` and `find` on the paths you pick.
 - **polaris-timeline** reads the transcript files of Claude Code agents.
 
 ## How the repository works
@@ -110,7 +110,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as d
 - Herdr Desktop (Apache-2.0): the `polaris-status`, `polaris-tabs` and `polaris-chrome` mods clone its shipped mods. See `NOTICE`.
 - Lucide (ISC): the icon shapes. See `NOTICE`.
 - Herdr Simulator (MIT): the frame ring in `polaris-preview`. See `mods/polaris-preview/LICENSE-herdr-simulator.txt`.
-- Mermaid CLI (MIT): installed at runtime by `obsidian-vault`, not bundled.
+- Mermaid CLI (MIT): installed at runtime by `polaris-obsidian-vault`, not bundled.
 
 ## License
 

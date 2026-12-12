@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Obsidian Vault",
+  "palette": [{ "title": "Obsidian Vault", "command": "mod.open", "args": { "name": "polaris-obsidian-vault" }, "words": "notes markdown vault" }]
+}

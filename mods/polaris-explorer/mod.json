@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Explorer",
+  "palette": [{ "title": "Explorer", "command": "mod.open", "args": { "name": "polaris-explorer" }, "words": "files explorer drag" }]
+}
