@@ -26,6 +26,7 @@ const BOX_FONT = 13;
 const BOX_LINE = 20;
 const BOX_CHAR = 8;
 const DOC_KEY = "vault.fullscreenDoc";
+const DOC_WIDTH = 720;
 const ICONS = "mods/polaris-obsidian-vault/icons";
 const SEARCH_H = ROW;
 const TREE_HEAD_H = ROW;
@@ -936,13 +937,25 @@ export default class ObsidianVault extends View {
       h_flex().id("ob-doc-head").h(ROW).flex_none().items_center().gap(6).children([
         div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(props().doc),
         this.modeToggle(t),
+        this.isEditing() && this.showSource && this.hasMermaid() ? this.sourceButton("ob-source-toggle", this.showSource, t, (cx) => this.toggleSource(cx)) : div(),
         div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
         this.setupButton("ob-doc-close", "Close", t, () => closeOverlay(props().overlay))
           .accessibility_label("Close fullscreen note"),
       ]),
       this.editNotice ? div().text_color(t.blocked).child(this.editNotice) : div(),
-      this.isEditing() ? this.editorBody(t) : v_flex().id("ob-doc-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.bodyScroll).px(PAD).pt(GAP).pb(PAD).child(this.body(t)),
+      this.isEditing() && this.showSource ? this.editorBody(t) : v_flex().id("ob-doc-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.bodyScroll).px(PAD).pt(GAP).pb(PAD).child(this.docBody(t)),
     ]);
+  }
+
+  docBody(t) {
+    const c = this.content;
+    if (c?.status !== "ok") return this.body(t);
+    const readable = !this.isEditing();
+    return v_flex().id(`ob-doc-note-${c.rel}`).w_full().gap(GAP).children(splitMermaid(c.text).map((segment, i) => (segment.type === "mermaid"
+      ? this.diagram(segment.code, i, t)
+      : v_flex().id(`ob-doc-text-${i}`).w_full().when(readable, (el) => el.max_w(DOC_WIDTH).mx_auto()).child(
+        TextView.markdown(`ob-md-${c.rel}-${i}`, segment.text).selectable(true).raw_html(false).on_link_click(() => {}),
+      ))));
   }
 
   fullscreen(rel, t) {
