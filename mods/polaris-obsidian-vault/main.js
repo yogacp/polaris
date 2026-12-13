@@ -10,6 +10,7 @@ import { CONTENT_MIN, DEBOUNCE_MS, RESULT_CAP, TIMEOUT_MS, contentQuery, filterN
 import { SAVE_DEBOUNCE_MS, canEdit, classifyFailure, fitsCap, saveLabel, shouldSave } from "./edit.js";
 import { splitMermaid } from "./mermaid-blocks.js";
 import { mermaidRange } from "./markdown-edit.js";
+import { obsidianUrl } from "./open-url.js";
 import { diagramKey, renderDiagram } from "./mermaid.js";
 import { OBSIDIAN_APP, OBSIDIAN_URL, VAULT_LABEL, VAULT_RELATIVE, setupSteps } from "./setup.js";
 
@@ -692,6 +693,7 @@ export default class ObsidianVault extends View {
       ]),
       h_flex().id("ob-head").h(ROW).flex_none().items_center().gap(6).children([
         div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(rel ?? ""),
+        this.obsidianButton(t),
         this.docButton(t),
         div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
       ]),
@@ -825,6 +827,28 @@ export default class ObsidianVault extends View {
     return div().id(`ob-diagram-${index}`).text_color(t.muted).child("Drawing diagram.");
   }
 
+  obsidianButton(t) {
+    return this.content?.status === "ok"
+      ? h_flex().id("ob-obsidian-open").h(TOOL).px(8).flex_none().items_center().rounded(RADIUS).cursor_pointer()
+        .text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Open in Obsidian")
+        .accessibility_label("Open in Obsidian")
+        .on_click((_e, cx) => cx.spawn((cx) => this.openInObsidian(cx)))
+        .child("Obsidian")
+      : div();
+  }
+
+  async openInObsidian(cx) {
+    const rel = this.content?.rel;
+    if (this.content?.status !== "ok") return;
+    const result = await io.run("open", [obsidianUrl(this.vault, rel)]);
+    if (result.code !== 0) {
+      this.editNotice = "Obsidian could not open this note.";
+      cx.notify();
+    }
+  }
+
   docButton(t) {
     return this.content?.status === "ok"
       ? h_flex().id("ob-doc-open").size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
@@ -853,6 +877,7 @@ export default class ObsidianVault extends View {
     return v_flex().id("ob-doc").size_full().p(PAD).gap(GAP).bg(t.background).text_color(t.foreground).children([
       h_flex().id("ob-doc-head").h(ROW).flex_none().items_center().gap(6).children([
         div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(props().doc),
+        this.obsidianButton(t),
         div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
         this.setupButton("ob-doc-close", "Close", t, () => closeOverlay(props().overlay))
           .accessibility_label("Close fullscreen note"),
