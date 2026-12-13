@@ -9,6 +9,7 @@ import { openTab, closeTab, pruneTabs } from "./tabs.js";
 import { CONTENT_MIN, DEBOUNCE_MS, RESULT_CAP, TIMEOUT_MS, contentQuery, filterNames, grepArgs, isLatest, normalizeQuery, parseGrepOutput, shouldSearch } from "./search.js";
 import { SAVE_DEBOUNCE_MS, canEdit, classifyFailure, fitsCap, saveLabel, shouldSave } from "./edit.js";
 import { splitMermaid } from "./mermaid-blocks.js";
+import { MARKUP, mermaidRange, wrapSelection } from "./markdown-edit.js";
 import { diagramKey, renderDiagram } from "./mermaid.js";
 import { OBSIDIAN_APP, OBSIDIAN_URL, VAULT_LABEL, VAULT_RELATIVE, setupSteps } from "./setup.js";
 
@@ -21,6 +22,9 @@ const PAD = 8;
 const GAP = 8;
 // The panel's radius (16) minus its padding (10, from the layout), so the inner corners nest.
 const RADIUS = 6;
+const BOX_FONT = 13;
+const BOX_LINE = 20;
+const BOX_CHAR = 8;
 const ICONS = "mods/polaris-obsidian-vault/icons";
 const SEARCH_H = ROW;
 const TREE_HEAD_H = ROW;
@@ -74,6 +78,7 @@ export default class ObsidianVault extends View {
     this.bodyScroll = ScrollHandle.new();
     this.mode = "read";
     this.showSource = false;
+    this.codeBox = null;
     this.draft = null;
     this.editNotice = null;
     this.diagrams = new Map();
@@ -183,6 +188,7 @@ export default class ObsidianVault extends View {
     if (this.content?.rel !== entry.rel) {
       this.mode = "read";
       this.showSource = false;
+      this.dropBox();
     }
     this.selected = entry.rel;
     this.content = { rel: entry.rel, mtimeMs: entry.mtimeMs, status: "loading" };
@@ -430,6 +436,7 @@ export default class ObsidianVault extends View {
     if (mode === "read") {
       if (this.draft && !(await this.saveDraft(this.draft, cx))) return;
       this.mode = "read";
+      this.dropBox();
       cx.notify();
       return;
     }
@@ -449,7 +456,9 @@ export default class ObsidianVault extends View {
       this.draft = this.newDraft(content);
     }
     this.mode = "edit";
+    const state = this.draft.state;
     cx.notify();
+    cx.timer.after(100, () => state.focus());
   }
 
   newDraft(content) {
@@ -731,7 +740,7 @@ export default class ObsidianVault extends View {
       h_flex().id("ob-head").h(ROW).flex_none().items_center().gap(6).children([
         div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(rel ?? ""),
         this.modeToggle(t),
-        this.isEditing() && this.showSource && this.hasMermaid() ? this.sourceButton("ob-source-toggle", t) : div(),
+        this.isEditing() && this.showSource && this.hasMermaid() ? this.sourceButton("ob-source-toggle", this.showSource, t, (cx) => this.toggleSource(cx)) : div(),
         div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
       ]),
       this.isEditing() && this.showSource ? this.editorBody(t) : v_flex().id("ob-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.bodyScroll).px(PAD).pt(GAP).pb(PAD).child(this.body(t)),
@@ -743,23 +752,80 @@ export default class ObsidianVault extends View {
     return c?.status === "ok" && splitMermaid(c.text).some((segment) => segment.type === "mermaid");
   }
 
-  sourceButton(id, t) {
+  sourceButton(id, active, t, onClick) {
     return h_flex().id(id).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
-      .text_color(this.showSource ? t.foreground : t.muted)
-      .when(this.showSource, (el) => el.bg(t.selected))
+      .text_color(active ? t.foreground : t.muted)
+      .when(active, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Show Mermaid source")
       .accessibility_label("Show Mermaid source")
-      .on_click((_e, cx) => {
-        this.showSource = !this.showSource;
-        cx.notify();
-      })
+      .on_click((_e, cx) => onClick(cx))
       .child("</>");
+  }
+
+  toggleSource(cx) {
+    this.showSource = !this.showSource;
+    this.dropBox();
+    cx.notify();
+  }
+
+  toggleBox(index, cx) {
+    if (this.codeBox?.index === index) this.dropBox();
+    else this.openBox(index);
+    cx.notify();
+  }
+
+  openBox(index) {
+    const range = mermaidRange(this.draft.state.value(), index);
+    if (!range) return;
+    this.dropBox();
+    const text = this.draft.state.value();
+    const state = EditorState.new({ value: text.slice(range.start, range.end), font_size: BOX_FONT, line_numbers: false });
+    state.on("change", (_e, cx) => this.syncBox(cx));
+    this.codeBox = { index, state };
+  }
+
+  dropBox() {
+    this.codeBox?.state.release();
+    this.codeBox = null;
+  }
+
+  syncBox(cx) {
+    const { codeBox: box, draft } = this;
+    if (!box || !draft) return;
+    const range = mermaidRange(draft.state.value(), box.index);
+    if (!range) return;
+    const code = box.state.value();
+    if (code === draft.state.value().slice(range.start, range.end)) return;
+    draft.state.set_selected_range(range);
+    draft.state.replace(code);
+    this.edited(draft, cx);
+  }
+
+  codeBoxView(index, t) {
+    const lines = this.codeBox.state.value().split("\n");
+    const longest = Math.max(...lines.map((line) => line.length));
+    return div().id(`ob-diagram-box-${index}`).p(PAD).border_1().border_color(t.border).rounded(RADIUS).children([
+      Editor.new(this.codeBox.state).w(Math.max(120, longest * BOX_CHAR)).h(lines.length * BOX_LINE),
+    ]);
+  }
+
+  markup(e, cx) {
+    const primary = herdrWindow()?.platform === "macos" ? e.modifiers.platform : e.modifiers.control;
+    const markers = MARKUP[e.key];
+    if (!primary || e.modifiers.shift || e.modifiers.alt || !markers || !this.draft) return;
+    cx.stop_propagation();
+    const state = this.draft.state;
+    const range = state.selected_range();
+    const edit = wrapSelection(state.value(), range.start, range.end, markers);
+    state.set_selected_range({ start: edit.from, end: edit.to });
+    state.replace(edit.insert);
+    state.set_selected_range(edit.selection);
   }
 
   editorBody(t) {
     const draft = this.draft;
-    return v_flex().id("ob-editor").flex_1().min_h(0).px(PAD).pt(GAP).pb(PAD).gap(GAP).children([
+    return v_flex().id("ob-editor").flex_1().min_h(0).px(PAD).pt(GAP).pb(PAD).gap(GAP).on_key_down((e, cx) => this.markup(e, cx)).children([
       draft.status === "conflict"
         ? div().id("ob-reload").h(TOOL).px(8).items_center().rounded(RADIUS).cursor_pointer().border_1().border_color(t.input)
           .hover((s) => s.bg(t.hover))
@@ -795,7 +861,7 @@ export default class ObsidianVault extends View {
     if (d?.status === "ready") {
       return v_flex().id(`ob-diagram-${index}`).gap(6).children([
         h_flex().justify_end().child(h_flex().id(`ob-diagram-tools-${index}`).h(TOOL).flex_none().items_center().rounded(RADIUS).border_1().border_color(t.border).children([
-          ...(this.isEditing() ? [this.sourceButton(`ob-source-toggle-${index}`, t)] : []),
+          ...(this.isEditing() ? [this.sourceButton(`ob-source-toggle-${index}`, this.codeBox?.index === index, t, (cx) => this.toggleBox(index, cx))] : []),
           h_flex().id(`ob-diagram-full-${index}`).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
             .text_color(t.muted)
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -806,7 +872,7 @@ export default class ObsidianVault extends View {
             })
             .child(svg("mods/preview/icons/maximize.svg").size(14)),
         ])),
-        div().id(`ob-diagram-scroll-${index}`).overflow_x_scroll().child(image(d.rel).w(d.width).flex_none()),
+        div().id(`ob-diagram-scroll-${index}`).overflow_x_scroll().child(this.codeBox?.index === index ? this.codeBoxView(index, t) : image(d.rel).w(d.width).flex_none()),
       ]);
     }
     if (d?.status === "error") {
