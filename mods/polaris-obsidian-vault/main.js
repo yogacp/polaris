@@ -10,7 +10,7 @@ import { CONTENT_MIN, DEBOUNCE_MS, RESULT_CAP, TIMEOUT_MS, contentQuery, filterN
 import { SAVE_DEBOUNCE_MS, canEdit, classifyFailure, fitsCap, saveLabel, shouldSave } from "./edit.js";
 import { splitMermaid } from "./mermaid-blocks.js";
 import { mermaidRange } from "./markdown-edit.js";
-import { obsidianUrl } from "./open-url.js";
+import { findVault, obsidianUrl } from "./open-url.js";
 import { diagramKey, renderDiagram } from "./mermaid.js";
 import { OBSIDIAN_APP, OBSIDIAN_URL, VAULT_LABEL, VAULT_RELATIVE, setupSteps } from "./setup.js";
 
@@ -768,7 +768,7 @@ export default class ObsidianVault extends View {
   codeBoxView(index, t) {
     const lines = this.codeBox.state.value().split("\n");
     const longest = Math.max(...lines.map((line) => line.length));
-    return div().id(`ob-diagram-box-${index}`).p(PAD).border_1().border_color(t.border).rounded(RADIUS).children([
+    return div().id(`ob-diagram-box-${index}`).p(PAD).bg(t.chrome).border_1().border_color(t.input).rounded(RADIUS).children([
       this.draft?.status === "conflict"
         ? div().id("ob-reload").h(TOOL).px(8).mb(GAP).items_center().rounded(RADIUS).cursor_pointer().border_1().border_color(t.input)
           .hover((s) => s.bg(t.hover))
@@ -842,8 +842,10 @@ export default class ObsidianVault extends View {
   async openInObsidian(cx) {
     const rel = this.content?.rel;
     if (this.content?.status !== "ok") return;
-    const result = await io.run("open", [obsidianUrl(this.vault, rel)]);
-    if (result.code !== 0) {
+    const note = `${this.vault}/${rel}`;
+    const vault = await findVault(note, (dir) => io.exists(`${dir}/.obsidian`)).catch(() => null);
+    const result = vault ? await io.run("open", [obsidianUrl(vault, note.slice(vault.length + 1))]).catch(() => null) : null;
+    if (result?.code !== 0) {
       this.editNotice = "Obsidian could not open this note.";
       cx.notify();
     }
