@@ -25,6 +25,7 @@ const RADIUS = 6;
 const BOX_FONT = 13;
 const BOX_LINE = 20;
 const BOX_CHAR = 8;
+const DOC_KEY = "vault.fullscreenDoc";
 const ICONS = "mods/polaris-obsidian-vault/icons";
 const SEARCH_H = ROW;
 const TREE_HEAD_H = ROW;
@@ -85,6 +86,12 @@ export default class ObsidianVault extends View {
     this.obsidianInstalled = false;
     this.toolDir = `${home()}/Library/Application Support/herdr-obsidian-vault/mermaid-tool`;
     if (checking()) return;
+    if (props()?.doc) {
+      this.docRel = props().doc;
+      cx.spawn((cx) => this.openNote({ rel: this.docRel, mtimeMs: 0 }, cx));
+      return;
+    }
+    setShared(DOC_KEY, null);
     cx.spawn((cx) => this.refresh(cx));
     this.watchVault(cx);
     cx.timer.every(FALLBACK_MS, (cx) => {
@@ -98,6 +105,7 @@ export default class ObsidianVault extends View {
     this.stopWatch();
     this.cancelPending();
     if (this.draft) await this.saveDraft(this.draft, cx);
+    if (this.docRel) setShared(DOC_KEY, null);
   }
 
   watchVault(cx) {
@@ -353,7 +361,7 @@ export default class ObsidianVault extends View {
   }
 
   knownRels() {
-    return new Set(Object.values(this.notes).flat().map((note) => note.rel));
+    return new Set(this.docRel ? [this.docRel] : Object.values(this.notes).flat().map((note) => note.rel));
   }
 
   async runContent(query, seq, cx) {
@@ -439,6 +447,16 @@ export default class ObsidianVault extends View {
       this.dropBox();
       cx.notify();
       return;
+    }
+    if (!this.docRel && shared(DOC_KEY) && shared(DOC_KEY) === this.content?.rel) {
+      this.editNotice = "Editing is open in the fullscreen view.";
+      cx.notify();
+      return;
+    }
+    if (this.docStale) {
+      this.docStale = false;
+      const entry = this.findNote(this.content?.rel);
+      if (entry) await this.openNote(entry, cx);
     }
     const content = this.content;
     if (!content || content.status !== "ok") {
@@ -534,6 +552,7 @@ export default class ObsidianVault extends View {
   render(cx) {
     const t = theme();
     if (props()?.diagram) return this.fullscreen(props().diagram, t);
+    if (props()?.doc) return this.docView(t);
     if (this.state === "missing") return this.setupView(t);
     if (this.state !== "ready") {
       const text = this.state === "loading" ? "Loading the vault." : this.message;
@@ -740,6 +759,7 @@ export default class ObsidianVault extends View {
       h_flex().id("ob-head").h(ROW).flex_none().items_center().gap(6).children([
         div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(rel ?? ""),
         this.modeToggle(t),
+        this.docButton(t),
         this.isEditing() && this.showSource && this.hasMermaid() ? this.sourceButton("ob-source-toggle", this.showSource, t, (cx) => this.toggleSource(cx)) : div(),
         div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
       ]),
@@ -882,6 +902,47 @@ export default class ObsidianVault extends View {
       ]);
     }
     return div().id(`ob-diagram-${index}`).text_color(t.muted).child("Drawing diagram.");
+  }
+
+  docButton(t) {
+    return this.content?.status === "ok"
+      ? h_flex().id("ob-doc-open").size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
+        .text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Open note fullscreen")
+        .accessibility_label("Open note fullscreen")
+        .on_click((_e, cx) => this.openDoc(cx))
+        .child(svg("mods/preview/icons/maximize.svg").size(14))
+      : div();
+  }
+
+  openDoc(cx) {
+    cx.spawn(async (cx) => {
+      const rel = this.content?.rel;
+      if (this.content?.status !== "ok" || shared(DOC_KEY)) return;
+      if (this.draft && !(await this.saveDraft(this.draft, cx))) return;
+      this.draft = null;
+      this.mode = "read";
+      this.dropBox();
+      this.docStale = true;
+      setShared(DOC_KEY, rel);
+      openOverlay({ mod: "polaris-obsidian-vault", kind: "dialog", width: 0.9, height: 0.9, props: { doc: rel } });
+      cx.notify();
+    });
+  }
+
+  docView(t) {
+    return v_flex().id("ob-doc").size_full().p(PAD).gap(GAP).bg(t.background).text_color(t.foreground).children([
+      h_flex().id("ob-doc-head").h(ROW).flex_none().items_center().gap(6).children([
+        div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(props().doc),
+        this.modeToggle(t),
+        div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
+        this.setupButton("ob-doc-close", "Close", t, () => closeOverlay(props().overlay))
+          .accessibility_label("Close fullscreen note"),
+      ]),
+      this.editNotice ? div().text_color(t.blocked).child(this.editNotice) : div(),
+      this.isEditing() ? this.editorBody(t) : v_flex().id("ob-doc-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.bodyScroll).px(PAD).pt(GAP).pb(PAD).child(this.body(t)),
+    ]);
   }
 
   fullscreen(rel, t) {
