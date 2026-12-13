@@ -1,4 +1,4 @@
-// Vault panel: folders, notes and search on the left; tabbed notes on the right, read or edited.
+// Vault panel: folders, notes and search on the left; tabbed notes on the right, read-only except Mermaid source.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, ScrollHandle, EditorState, Editor } from "gpui-base";
 import { exec, readTextFile, writeTextFile, home, appHome, theme, window as herdrWindow, checking, watchFolder, settings, shared, setShared, props, openOverlay, closeOverlay } from "herdr";
@@ -9,6 +9,8 @@ import { openTab, closeTab, pruneTabs } from "./tabs.js";
 import { CONTENT_MIN, DEBOUNCE_MS, RESULT_CAP, TIMEOUT_MS, contentQuery, filterNames, grepArgs, isLatest, normalizeQuery, parseGrepOutput, shouldSearch } from "./search.js";
 import { SAVE_DEBOUNCE_MS, canEdit, classifyFailure, fitsCap, saveLabel, shouldSave } from "./edit.js";
 import { splitMermaid } from "./mermaid-blocks.js";
+import { mermaidRange } from "./markdown-edit.js";
+import { findVault, obsidianUrl } from "./open-url.js";
 import { diagramKey, renderDiagram } from "./mermaid.js";
 import { OBSIDIAN_APP, OBSIDIAN_URL, VAULT_LABEL, VAULT_RELATIVE, setupSteps } from "./setup.js";
 
@@ -21,6 +23,10 @@ const PAD = 8;
 const GAP = 8;
 // The panel's radius (16) minus its padding (10, from the layout), so the inner corners nest.
 const RADIUS = 6;
+const BOX_FONT = 13;
+const BOX_LINE = 20;
+const BOX_CHAR = 8;
+const DOC_WIDTH = 720;
 const ICONS = "mods/polaris-obsidian-vault/icons";
 const SEARCH_H = ROW;
 const TREE_HEAD_H = ROW;
@@ -41,7 +47,10 @@ const megabytes = (bytes) => (Math.round((bytes / 1024 / 1024) * 10) / 10).toFix
 
 export default class ObsidianVault extends View {
   init(_props, cx) {
-    if (props()?.diagram) return;
+    if (props()?.diagram) {
+      this.pinchScale = 1;
+      return;
+    }
     this.vault = `${home()}/${VAULT_RELATIVE}`;
     this.state = "loading";
     this.message = "";
@@ -69,14 +78,18 @@ export default class ObsidianVault extends View {
     this.searchSeq = 0;
     this.pendingSearch = null;
     this.bodyScroll = ScrollHandle.new();
-    this.mode = "read";
-    this.showSource = false;
+    this.codeBox = null;
     this.draft = null;
     this.editNotice = null;
     this.diagrams = new Map();
     this.obsidianInstalled = false;
     this.toolDir = `${home()}/Library/Application Support/herdr-obsidian-vault/mermaid-tool`;
     if (checking()) return;
+    if (props()?.doc) {
+      this.docRel = props().doc;
+      cx.spawn((cx) => this.openNote({ rel: this.docRel, mtimeMs: 0 }, cx));
+      return;
+    }
     cx.spawn((cx) => this.refresh(cx));
     this.watchVault(cx);
     cx.timer.every(FALLBACK_MS, (cx) => {
@@ -177,10 +190,7 @@ export default class ObsidianVault extends View {
 
   async openNote(entry, cx) {
     const token = ++this.loadToken;
-    if (this.content?.rel !== entry.rel) {
-      this.mode = "read";
-      this.showSource = false;
-    }
+    if (this.content?.rel !== entry.rel) this.dropBox();
     this.selected = entry.rel;
     this.content = { rel: entry.rel, mtimeMs: entry.mtimeMs, status: "loading" };
     cx.notify();
@@ -202,8 +212,8 @@ export default class ObsidianVault extends View {
     this.diagrams.set(key, { status: "loading" });
     cx.notify();
     try {
-      const rel = await renderDiagram(io, { code, appRoot: appHome(), toolDir: this.toolDir });
-      this.diagrams.set(key, { status: "ready", rel });
+      const { rel, width } = await renderDiagram(io, { code, appRoot: appHome(), toolDir: this.toolDir });
+      this.diagrams.set(key, { status: "ready", rel, width });
     } catch (err) {
       this.diagrams.set(key, { status: "error", message: `Diagram could not be drawn: ${err.message}` });
     }
@@ -344,7 +354,7 @@ export default class ObsidianVault extends View {
   }
 
   knownRels() {
-    return new Set(Object.values(this.notes).flat().map((note) => note.rel));
+    return new Set(this.docRel ? [this.docRel] : Object.values(this.notes).flat().map((note) => note.rel));
   }
 
   async runContent(query, seq, cx) {
@@ -400,6 +410,7 @@ export default class ObsidianVault extends View {
     this.selected = null;
     this.content = null;
     this.draft = null;
+    this.dropBox();
     this.loadToken++;
   }
 
@@ -409,44 +420,12 @@ export default class ObsidianVault extends View {
     if (!draft || draft.rel === nextRel) return true;
     if (!(await this.saveDraft(draft, cx))) return false;
     this.draft = null;
-    this.mode = "read";
     return true;
-  }
-
-  isEditing() {
-    return this.mode === "edit" && !!this.draft && this.content?.rel === this.draft.rel;
   }
 
   async fileType(rel) {
     const result = await io.run("stat", ["-f", "%HT", `${this.vault}/${rel}`]);
     return result.code === 0 ? result.stdout.trim() : "";
-  }
-
-  async setMode(mode, cx) {
-    this.editNotice = null;
-    if (mode === "read") {
-      if (this.draft && !(await this.saveDraft(this.draft, cx))) return;
-      this.mode = "read";
-      cx.notify();
-      return;
-    }
-    const content = this.content;
-    if (!content || content.status !== "ok") {
-      this.editNotice = "Only an open, readable note can be edited.";
-      cx.notify();
-      return;
-    }
-    if (!canEdit(content.rel, this.knownRels(), await this.fileType(content.rel))) {
-      this.editNotice = "This note cannot be edited.";
-      cx.notify();
-      return;
-    }
-    if (!this.draft || this.draft.rel !== content.rel) {
-      if (this.draft && !(await this.saveDraft(this.draft, cx))) return;
-      this.draft = this.newDraft(content);
-    }
-    this.mode = "edit";
-    cx.notify();
   }
 
   newDraft(content) {
@@ -510,6 +489,7 @@ export default class ObsidianVault extends View {
       draft.state.set_value(disk);
       draft.status = "saved";
       if (this.content?.rel === draft.rel && this.content.status === "ok") this.content = { ...this.content, text: disk };
+      this.dropBox();
     }
     cx.notify();
   }
@@ -522,6 +502,7 @@ export default class ObsidianVault extends View {
   render(cx) {
     const t = theme();
     if (props()?.diagram) return this.fullscreen(props().diagram, t);
+    if (props()?.doc) return this.docView(t);
     if (this.state === "missing") return this.setupView(t);
     if (this.state !== "ready") {
       const text = this.state === "loading" ? "Loading the vault." : this.message;
@@ -703,21 +684,6 @@ export default class ObsidianVault extends View {
         .child("×"));
   }
 
-  modeToggle(t) {
-    const segment = (mode, icon, label) => {
-      const active = this.mode === mode;
-      return h_flex().id(`ob-mode-${mode}`).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
-        .text_color(active ? t.foreground : t.muted)
-        .when(active, (el) => el.bg(t.selected))
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(`${label} mode`)
-        .accessibility_label(`${label} mode`)
-        .on_click((_e, cx) => cx.spawn((cx) => this.setMode(mode, cx)))
-        .child(svg(`${ICONS}/${icon}.svg`).size(14));
-    };
-    return h_flex().id("ob-mode").flex_none().gap(3).items_center().children([segment("read", "book-open", "Read"), segment("edit", "pencil", "Edit")]);
-  }
-
   reader(t) {
     const rel = this.content?.rel;
     return v_flex().id("ob-reader").flex_1().min_w(0).min_h(0).size_full().children([
@@ -727,44 +693,90 @@ export default class ObsidianVault extends View {
       ]),
       h_flex().id("ob-head").h(ROW).flex_none().items_center().gap(6).children([
         div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(rel ?? ""),
-        this.modeToggle(t),
+        this.obsidianButton(t),
+        this.docButton(t),
         div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
       ]),
-      this.sourceToggle(t),
-      this.isEditing() && this.showSource ? this.editorBody(t) : v_flex().id("ob-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.bodyScroll).px(PAD).pt(GAP).pb(PAD).child(this.body(t)),
+      v_flex().id("ob-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.bodyScroll).px(PAD).pt(GAP).pb(PAD).child(this.body(t)),
     ]);
   }
 
-  sourceToggle(t) {
-    const c = this.content;
-    const hasDiagram = c?.status === "ok" && splitMermaid(c.text).some((segment) => segment.type === "mermaid");
-    if (!this.isEditing() || !hasDiagram) return div();
-    return h_flex().id("ob-source-row").h(TOOL).flex_none().justify_end().children([
-      h_flex().id("ob-source-toggle").size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
-        .text_color(this.showSource ? t.foreground : t.muted)
-        .when(this.showSource, (el) => el.bg(t.selected))
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip("Show Mermaid source")
-        .accessibility_label("Show Mermaid source")
-        .on_click((_e, cx) => {
-          this.showSource = !this.showSource;
-          cx.notify();
-        })
-        .child("</>"),
-    ]);
+  sourceButton(id, active, t, onClick) {
+    return h_flex().id(id).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
+      .text_color(active ? t.foreground : t.muted)
+      .when(active, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Show Mermaid source")
+      .accessibility_label("Show Mermaid source")
+      .on_click((_e, cx) => onClick(cx))
+      .child("</>");
   }
 
-  editorBody(t) {
-    const draft = this.draft;
-    return v_flex().id("ob-editor").flex_1().min_h(0).px(PAD).pt(GAP).pb(PAD).gap(GAP).children([
-      draft.status === "conflict"
-        ? div().id("ob-reload").h(TOOL).px(8).items_center().rounded(RADIUS).cursor_pointer().border_1().border_color(t.input)
+  async toggleBox(index, cx) {
+    if (this.codeBox?.index === index) return this.closeBox(cx);
+    return this.openBox(index, cx);
+  }
+
+  async openBox(index, cx) {
+    const content = this.content;
+    if (content?.status !== "ok") return;
+    this.editNotice = null;
+    if (!this.draft || this.draft.rel !== content.rel) {
+      if (this.draft && !(await this.saveDraft(this.draft, cx))) return;
+      if (!canEdit(content.rel, this.knownRels(), await this.fileType(content.rel))) {
+        this.editNotice = "This note cannot be edited.";
+        cx.notify();
+        return;
+      }
+      this.draft = this.newDraft(content);
+    }
+    const text = this.draft.state.value();
+    const range = mermaidRange(text, index);
+    if (!range) return;
+    this.dropBox();
+    const state = EditorState.new({ value: text.slice(range.start, range.end), font_size: BOX_FONT, line_numbers: false });
+    state.on("change", (_e, cx) => this.syncBox(cx));
+    this.codeBox = { index, state };
+    cx.notify();
+    cx.timer.after(100, () => state.focus());
+  }
+
+  async closeBox(cx) {
+    if (this.draft && !(await this.saveDraft(this.draft, cx))) return;
+    this.draft = null;
+    this.dropBox();
+    cx.notify();
+  }
+
+  dropBox() {
+    this.codeBox?.state.release();
+    this.codeBox = null;
+  }
+
+  syncBox(cx) {
+    const { codeBox: box, draft } = this;
+    if (!box || !draft) return;
+    const range = mermaidRange(draft.state.value(), box.index);
+    if (!range) return;
+    const code = box.state.value();
+    if (code === draft.state.value().slice(range.start, range.end)) return;
+    draft.state.set_selected_range(range);
+    draft.state.replace(code);
+    this.edited(draft, cx);
+  }
+
+  codeBoxView(index, t) {
+    const lines = this.codeBox.state.value().split("\n");
+    const longest = Math.max(...lines.map((line) => line.length));
+    return div().id(`ob-diagram-box-${index}`).p(PAD).bg(t.chrome).border_1().border_color(t.input).rounded(RADIUS).children([
+      this.draft?.status === "conflict"
+        ? div().id("ob-reload").h(TOOL).px(8).mb(GAP).items_center().rounded(RADIUS).cursor_pointer().border_1().border_color(t.input)
           .hover((s) => s.bg(t.hover))
           .accessibility_label("Reload from disk")
           .on_click((_e, cx) => cx.spawn((cx) => this.reloadDraft(cx)))
           .child("Reload from disk")
         : div(),
-      Editor.new(draft.state).size_full(),
+      Editor.new(this.codeBox.state).w(Math.max(120, longest * BOX_CHAR)).h(lines.length * BOX_LINE),
     ]);
   }
 
@@ -791,16 +803,19 @@ export default class ObsidianVault extends View {
     const d = this.diagrams.get(diagramKey(code));
     if (d?.status === "ready") {
       return v_flex().id(`ob-diagram-${index}`).gap(6).children([
-        h_flex().justify_end().child(h_flex().id(`ob-diagram-full-${index}`).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
-          .text_color(t.muted)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .tooltip("Fullscreen")
-          .accessibility_label("Open diagram fullscreen")
-          .on_click(() => {
-            openOverlay({ mod: "polaris-obsidian-vault", kind: "dialog", width: 0.9, height: 0.9, props: { diagram: d.rel } });
-          })
-          .child(svg("mods/preview/icons/maximize.svg").size(14))),
-        div().id(`ob-diagram-scroll-${index}`).overflow_x_scroll().child(image(d.rel).flex_none()),
+        h_flex().justify_end().child(h_flex().id(`ob-diagram-tools-${index}`).h(TOOL).flex_none().items_center().rounded(RADIUS).border_1().border_color(t.border).children([
+          this.sourceButton(`ob-source-toggle-${index}`, this.codeBox?.index === index, t, (cx) => cx.spawn((cx) => this.toggleBox(index, cx))),
+          h_flex().id(`ob-diagram-full-${index}`).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
+            .text_color(t.muted)
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .tooltip("Fullscreen")
+            .accessibility_label("Open diagram fullscreen")
+            .on_click(() => {
+              openOverlay({ mod: "polaris-obsidian-vault", kind: "dialog", width: 0.9, height: 0.9, props: { diagram: d.rel } });
+            })
+            .child(svg("mods/preview/icons/maximize.svg").size(14)),
+        ])),
+        div().id(`ob-diagram-scroll-${index}`).overflow_x_scroll().child(this.codeBox?.index === index ? this.codeBoxView(index, t) : image(d.rel).w(d.width).flex_none()),
       ]);
     }
     if (d?.status === "error") {
@@ -812,11 +827,90 @@ export default class ObsidianVault extends View {
     return div().id(`ob-diagram-${index}`).text_color(t.muted).child("Drawing diagram.");
   }
 
+  obsidianButton(t) {
+    return this.content?.status === "ok"
+      ? h_flex().id("ob-obsidian-open").h(TOOL).px(8).flex_none().items_center().rounded(RADIUS).cursor_pointer()
+        .text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Open in Obsidian")
+        .accessibility_label("Open in Obsidian")
+        .on_click((_e, cx) => cx.spawn((cx) => this.openInObsidian(cx)))
+        .child("Obsidian")
+      : div();
+  }
+
+  async openInObsidian(cx) {
+    const rel = this.content?.rel;
+    if (this.content?.status !== "ok") return;
+    const note = `${this.vault}/${rel}`;
+    const vault = await findVault(note, (dir) => io.exists(`${dir}/.obsidian`)).catch(() => null);
+    const result = vault ? await io.run("open", [obsidianUrl(vault, note.slice(vault.length + 1))]).catch(() => null) : null;
+    if (result?.code !== 0) {
+      this.editNotice = "Obsidian could not open this note.";
+      cx.notify();
+    }
+  }
+
+  docButton(t) {
+    return this.content?.status === "ok"
+      ? h_flex().id("ob-doc-open").size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
+        .text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Open note fullscreen")
+        .accessibility_label("Open note fullscreen")
+        .on_click((_e, cx) => this.openDoc(cx))
+        .child(svg("mods/preview/icons/maximize.svg").size(14))
+      : div();
+  }
+
+  openDoc(cx) {
+    cx.spawn(async (cx) => {
+      const rel = this.content?.rel;
+      if (this.content?.status !== "ok") return;
+      if (this.draft && !(await this.saveDraft(this.draft, cx))) return;
+      this.draft = null;
+      this.dropBox();
+      openOverlay({ mod: "polaris-obsidian-vault", kind: "dialog", width: 0.9, height: 0.9, props: { doc: rel } });
+      cx.notify();
+    });
+  }
+
+  docView(t) {
+    return v_flex().id("ob-doc").size_full().p(PAD).gap(GAP).bg(t.background).text_color(t.foreground).children([
+      h_flex().id("ob-doc-head").h(ROW).flex_none().items_center().gap(6).children([
+        div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(props().doc),
+        this.obsidianButton(t),
+        div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
+        this.setupButton("ob-doc-close", "Close", t, () => closeOverlay(props().overlay))
+          .accessibility_label("Close fullscreen note"),
+      ]),
+      this.editNotice ? div().text_color(t.blocked).child(this.editNotice) : div(),
+      v_flex().id("ob-doc-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.bodyScroll).px(PAD).pt(GAP).pb(PAD).child(this.docBody(t)),
+    ]);
+  }
+
+  docBody(t) {
+    const c = this.content;
+    if (c?.status !== "ok") return this.body(t);
+    return v_flex().id(`ob-doc-note-${c.rel}`).w_full().gap(GAP).children(splitMermaid(c.text).map((segment, i) => (segment.type === "mermaid"
+      ? this.diagram(segment.code, i, t)
+      : v_flex().id(`ob-doc-text-${i}`).w_full().max_w(DOC_WIDTH).mx_auto().child(
+        TextView.markdown(`ob-doc-md-${c.rel}-${i}`, segment.text).selectable(true).raw_html(false).on_link_click(() => {}),
+      ))));
+  }
+
   fullscreen(rel, t) {
+    const picture = image(rel).flex_none();
     return v_flex().id("ob-fullscreen").size_full().p(PAD).gap(GAP).bg(t.background).text_color(t.foreground).children([
       h_flex().justify_end().child(this.setupButton("ob-fullscreen-close", "Close", t, () => closeOverlay(props().overlay))
         .accessibility_label("Close fullscreen diagram")),
-      div().id("ob-fullscreen-scroll").flex_1().min_h(0).overflow_scroll().child(image(rel).min_w_full().flex_none()),
+      div().id("ob-fullscreen-scroll").flex_1().min_h(0).overflow_scroll()
+        .on_size_change((size, cx) => this.measure("fullWidth", size.width, cx))
+        .on_pinch((e, cx) => {
+          this.pinchScale = Math.min(4, Math.max(0.5, this.pinchScale * (1 + e.delta)));
+          cx.notify();
+        })
+        .child(this.fullWidth ? picture.w(this.fullWidth * this.pinchScale) : picture.min_w_full()),
     ]);
   }
 
