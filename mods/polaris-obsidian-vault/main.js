@@ -954,7 +954,7 @@ export default class ObsidianVault extends View {
     return v_flex().id(`ob-doc-note-${c.rel}`).w_full().gap(GAP).children(splitMermaid(c.text).map((segment, i) => (segment.type === "mermaid"
       ? this.diagram(segment.code, i, t)
       : v_flex().id(`ob-doc-text-${i}`).w_full().when(readable, (el) => el.max_w(DOC_WIDTH).mx_auto()).child(
-        TextView.markdown(`ob-md-${c.rel}-${i}`, segment.text).selectable(true).raw_html(false).on_link_click(() => {}),
+        TextView.markdown(`ob-doc-md-${c.rel}-${i}`, segment.text).selectable(true).raw_html(false).on_link_click(() => {}),
       ))));
   }
 
