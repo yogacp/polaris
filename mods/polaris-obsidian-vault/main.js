@@ -202,8 +202,8 @@ export default class ObsidianVault extends View {
     this.diagrams.set(key, { status: "loading" });
     cx.notify();
     try {
-      const rel = await renderDiagram(io, { code, appRoot: appHome(), toolDir: this.toolDir });
-      this.diagrams.set(key, { status: "ready", rel });
+      const { rel, width } = await renderDiagram(io, { code, appRoot: appHome(), toolDir: this.toolDir });
+      this.diagrams.set(key, { status: "ready", rel, width });
     } catch (err) {
       this.diagrams.set(key, { status: "error", message: `Diagram could not be drawn: ${err.message}` });
     }
@@ -800,7 +800,7 @@ export default class ObsidianVault extends View {
             openOverlay({ mod: "polaris-obsidian-vault", kind: "dialog", width: 0.9, height: 0.9, props: { diagram: d.rel } });
           })
           .child(svg("mods/preview/icons/maximize.svg").size(14))),
-        div().id(`ob-diagram-scroll-${index}`).overflow_x_scroll().child(image(d.rel).flex_none()),
+        div().id(`ob-diagram-scroll-${index}`).overflow_x_scroll().child(image(d.rel).w(d.width).flex_none()),
       ]);
     }
     if (d?.status === "error") {
