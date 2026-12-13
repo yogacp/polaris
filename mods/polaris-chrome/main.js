@@ -106,7 +106,12 @@ export default class WorkspaceChrome extends View {
     cx.spawn(async (cx) => {
       try {
         this.look = await setLook(look);
-        this.note = null;
+        try {
+          run("layout.switch", { name: shared("layout") });
+          this.note = null;
+        } catch (e) {
+          this.note = `Couldn't apply the look: ${e}`;
+        }
       } catch (e) {
         this.note = `Couldn't save the layout: ${e}`;
         this.loadLook(cx);
