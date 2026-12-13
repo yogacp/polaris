@@ -1,26 +1,7 @@
-// Pure helpers for the note editor: inline markup around a selection, and the offsets of each note segment.
+// Pure helpers for the Mermaid source box: the offsets of each note segment, and the code range of one diagram.
 // Offsets are UTF-16 code units, as the editor reports its selection.
 
 const FENCE = /^(`{3,})[ \t]*mermaid[ \t]*$/;
-
-export const MARKUP = {
-  b: ["**", "**"],
-  i: ["*", "*"],
-  k: ["[", "]()"],
-  e: ["`", "`"],
-};
-
-export function wrapSelection(text, start, end, [open, close]) {
-  const from = Math.min(Math.max(0, Math.min(start, end)), text.length);
-  const to = Math.min(Math.max(0, Math.max(start, end)), text.length);
-  const selected = text.slice(from, to);
-  return {
-    from,
-    to,
-    insert: `${open}${selected}${close}`,
-    selection: { start: from + open.length, end: to + open.length },
-  };
-}
 
 export function segmentSpans(text) {
   const lines = text.split("\n");
