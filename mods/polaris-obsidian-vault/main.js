@@ -41,7 +41,10 @@ const megabytes = (bytes) => (Math.round((bytes / 1024 / 1024) * 10) / 10).toFix
 
 export default class ObsidianVault extends View {
   init(_props, cx) {
-    if (props()?.diagram) return;
+    if (props()?.diagram) {
+      this.pinchScale = 1;
+      return;
+    }
     this.vault = `${home()}/${VAULT_RELATIVE}`;
     this.state = "loading";
     this.message = "";
@@ -728,30 +731,30 @@ export default class ObsidianVault extends View {
       h_flex().id("ob-head").h(ROW).flex_none().items_center().gap(6).children([
         div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(rel ?? ""),
         this.modeToggle(t),
+        this.isEditing() && this.showSource && this.hasMermaid() ? this.sourceButton("ob-source-toggle", t) : div(),
         div().id("ob-save").flex_none().text_size(11).text_color(t.dim).child(this.statusText()),
       ]),
-      this.sourceToggle(t),
       this.isEditing() && this.showSource ? this.editorBody(t) : v_flex().id("ob-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.bodyScroll).px(PAD).pt(GAP).pb(PAD).child(this.body(t)),
     ]);
   }
 
-  sourceToggle(t) {
+  hasMermaid() {
     const c = this.content;
-    const hasDiagram = c?.status === "ok" && splitMermaid(c.text).some((segment) => segment.type === "mermaid");
-    if (!this.isEditing() || !hasDiagram) return div();
-    return h_flex().id("ob-source-row").h(TOOL).flex_none().justify_end().children([
-      h_flex().id("ob-source-toggle").size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
-        .text_color(this.showSource ? t.foreground : t.muted)
-        .when(this.showSource, (el) => el.bg(t.selected))
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip("Show Mermaid source")
-        .accessibility_label("Show Mermaid source")
-        .on_click((_e, cx) => {
-          this.showSource = !this.showSource;
-          cx.notify();
-        })
-        .child("</>"),
-    ]);
+    return c?.status === "ok" && splitMermaid(c.text).some((segment) => segment.type === "mermaid");
+  }
+
+  sourceButton(id, t) {
+    return h_flex().id(id).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
+      .text_color(this.showSource ? t.foreground : t.muted)
+      .when(this.showSource, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Show Mermaid source")
+      .accessibility_label("Show Mermaid source")
+      .on_click((_e, cx) => {
+        this.showSource = !this.showSource;
+        cx.notify();
+      })
+      .child("</>");
   }
 
   editorBody(t) {
@@ -791,15 +794,18 @@ export default class ObsidianVault extends View {
     const d = this.diagrams.get(diagramKey(code));
     if (d?.status === "ready") {
       return v_flex().id(`ob-diagram-${index}`).gap(6).children([
-        h_flex().justify_end().child(h_flex().id(`ob-diagram-full-${index}`).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
-          .text_color(t.muted)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .tooltip("Fullscreen")
-          .accessibility_label("Open diagram fullscreen")
-          .on_click(() => {
-            openOverlay({ mod: "polaris-obsidian-vault", kind: "dialog", width: 0.9, height: 0.9, props: { diagram: d.rel } });
-          })
-          .child(svg("mods/preview/icons/maximize.svg").size(14))),
+        h_flex().justify_end().child(h_flex().id(`ob-diagram-tools-${index}`).h(TOOL).flex_none().items_center().rounded(RADIUS).border_1().border_color(t.border).children([
+          ...(this.isEditing() ? [this.sourceButton(`ob-source-toggle-${index}`, t)] : []),
+          h_flex().id(`ob-diagram-full-${index}`).size(TOOL).flex_none().items_center().justify_center().rounded(RADIUS).cursor_pointer()
+            .text_color(t.muted)
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .tooltip("Fullscreen")
+            .accessibility_label("Open diagram fullscreen")
+            .on_click(() => {
+              openOverlay({ mod: "polaris-obsidian-vault", kind: "dialog", width: 0.9, height: 0.9, props: { diagram: d.rel } });
+            })
+            .child(svg("mods/preview/icons/maximize.svg").size(14)),
+        ])),
         div().id(`ob-diagram-scroll-${index}`).overflow_x_scroll().child(image(d.rel).w(d.width).flex_none()),
       ]);
     }
@@ -813,10 +819,17 @@ export default class ObsidianVault extends View {
   }
 
   fullscreen(rel, t) {
+    const picture = image(rel).flex_none();
     return v_flex().id("ob-fullscreen").size_full().p(PAD).gap(GAP).bg(t.background).text_color(t.foreground).children([
       h_flex().justify_end().child(this.setupButton("ob-fullscreen-close", "Close", t, () => closeOverlay(props().overlay))
         .accessibility_label("Close fullscreen diagram")),
-      div().id("ob-fullscreen-scroll").flex_1().min_h(0).overflow_scroll().child(image(rel).min_w_full().flex_none()),
+      div().id("ob-fullscreen-scroll").flex_1().min_h(0).overflow_scroll()
+        .on_size_change((size, cx) => this.measure("fullWidth", size.width, cx))
+        .on_pinch((e, cx) => {
+          this.pinchScale = Math.min(4, Math.max(0.5, this.pinchScale * (1 + e.delta)));
+          cx.notify();
+        })
+        .child(this.fullWidth ? picture.w(this.fullWidth * this.pinchScale) : picture.min_w_full()),
     ]);
   }
 
