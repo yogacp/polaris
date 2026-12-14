@@ -55,7 +55,7 @@
             }
           },
           "size": {
-            "px": 129
+            "px": 97
           }
         }
       ],
@@ -292,10 +292,6 @@
       "default": "glass_50",
       "choices": [
         {
-          "value": "solid",
-          "label": "Solid"
-        },
-        {
           "value": "glass_0",
           "label": "Glass 0%"
         },
@@ -317,30 +313,6 @@
         }
       ],
       "set": {
-        "solid": {
-          "sidebar": {
-            "background": "#1c284cff"
-          },
-          "tabs": {
-            "background": "#1c284cff"
-          },
-          "panel": {
-            "background": "#1c284cff"
-          },
-          "status": {
-            "background": "#1c284cff"
-          },
-          "main": {
-            "content": {
-              "pane": {
-                "background": "#0c1733ff"
-              }
-            }
-          },
-          "root": {
-            "background": "#0c1733ff"
-          }
-        },
         "glass_0": {
           "sidebar": {
             "background": "#1c284c00"
@@ -360,9 +332,6 @@
                 "background": "#0c173300"
               }
             }
-          },
-          "root": {
-            "background": "#00000000"
           }
         },
         "glass_25": {
@@ -384,9 +353,6 @@
                 "background": "#0c173340"
               }
             }
-          },
-          "root": {
-            "background": "#00000000"
           }
         },
         "glass_50": {
@@ -408,9 +374,6 @@
                 "background": "#0c173380"
               }
             }
-          },
-          "root": {
-            "background": "#00000000"
           }
         },
         "glass_75": {
@@ -432,9 +395,6 @@
                 "background": "#0c1733bf"
               }
             }
-          },
-          "root": {
-            "background": "#00000000"
           }
         },
         "glass_100": {
@@ -456,9 +416,192 @@
                 "background": "#0c1733ff"
               }
             }
+          }
+        }
+      }
+    },
+    "background": {
+      "kind": "choice",
+      "label": "Background",
+      "description": "A solid colour behind the panels, or clear to keep the glass and the wallpaper.",
+      "default": "clear",
+      "choices": [
+        {
+          "value": "clear",
+          "label": "Clear"
+        },
+        {
+          "value": "midnight",
+          "label": "Midnight"
+        },
+        {
+          "value": "void",
+          "label": "Void"
+        },
+        {
+          "value": "aurora",
+          "label": "Aurora"
+        },
+        {
+          "value": "nebula",
+          "label": "Nebula"
+        },
+        {
+          "value": "dusk",
+          "label": "Dusk"
+        }
+      ],
+      "set": {
+        "midnight": {
+          "sidebar": {
+            "background": "#1c2748ff"
+          },
+          "tabs": {
+            "background": "#1c2748ff"
+          },
+          "panel": {
+            "background": "#1c2748ff"
+          },
+          "status": {
+            "background": "#1c2748ff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#11172bff"
+              }
+            }
           },
           "root": {
-            "background": "#00000000"
+            "background": "#11172bff"
+          }
+        },
+        "void": {
+          "sidebar": {
+            "background": "#10151fff"
+          },
+          "tabs": {
+            "background": "#10151fff"
+          },
+          "panel": {
+            "background": "#10151fff"
+          },
+          "status": {
+            "background": "#10151fff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#0a0d13ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#0a0d13ff"
+          }
+        },
+        "aurora": {
+          "sidebar": {
+            "background": "#1f2a1fff"
+          },
+          "tabs": {
+            "background": "#1f2a1fff"
+          },
+          "panel": {
+            "background": "#1f2a1fff"
+          },
+          "status": {
+            "background": "#1f2a1fff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#131913ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#131913ff"
+          }
+        },
+        "nebula": {
+          "sidebar": {
+            "background": "#2a1d2aff"
+          },
+          "tabs": {
+            "background": "#2a1d2aff"
+          },
+          "panel": {
+            "background": "#2a1d2aff"
+          },
+          "status": {
+            "background": "#2a1d2aff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#191119ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#191119ff"
+          }
+        },
+        "dusk": {
+          "sidebar": {
+            "background": "#262f35ff"
+          },
+          "tabs": {
+            "background": "#262f35ff"
+          },
+          "panel": {
+            "background": "#262f35ff"
+          },
+          "status": {
+            "background": "#262f35ff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#171c20ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#171c20ff"
+          }
+        }
+      }
+    },
+    "ring": {
+      "kind": "switch",
+      "label": "Focus ring",
+      "description": "The gold ring around the focused pane.",
+      "default": true,
+      "set": {
+        "on": {
+          "main": {
+            "content": {
+              "pane": {
+                "focus": {
+                  "width": 1,
+                  "color": "#f5c04a"
+                }
+              }
+            }
+          }
+        },
+        "off": {
+          "main": {
+            "content": {
+              "pane": {
+                "focus": {
+                  "width": 0,
+                  "color": "#f5c04a"
+                }
+              }
+            }
           }
         }
       }
