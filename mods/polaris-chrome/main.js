@@ -1,9 +1,9 @@
 // glass: a clone of Herdr's `workspace-chrome` mod 0.1.18 (Apache-2.0, see NOTICE), changed
-// for Herdr Glass: an Appearance row in the footer, and on the macOS rail a taller brand block
+// for Herdr Glass: a Look row in the footer, and on the macOS rail a taller brand block
 // with the fold button under the traffic lights.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, checking } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, checking, appHome, readTextFile, writeTextFile } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -37,7 +37,97 @@ function fitBrand(collapsed) {
   if (find(layout(), "brand")?.size?.px !== want) run("layout.resize", { id: "brand", px: want });
 }
 
+// Look: Herdr paints the sidebar, tab strip, status bar and brand from the root chrome color,
+// so the Look sets only its alpha and keeps the base, the Polaris navy stays navy.
+const SHIPPED = ["main", "terminals", "win98"];
+const PERCENTS = [0, 25, 50, 75, 100];
+const SEGMENTS = ["solid", ...PERCENTS].map((id) => ({ id, label: id === "solid" ? "Solid" : `${id}%` }));
+const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+const alphaOf = (p) => Math.round((p / 100) * 255);
+const layoutFile = () => `${appHome()}/layouts/${shared("layout")}.json`;
+
+function lookOf(d) {
+  const color = d.colors?.chrome;
+  if (typeof color !== "string" || !HEX.test(color)) return null;
+  if (color.length === 7) return "solid";
+  const alpha = parseInt(color.slice(7), 16);
+  return PERCENTS.reduce((best, p) => (Math.abs(alphaOf(p) - alpha) < Math.abs(alphaOf(best) - alpha) ? p : best));
+}
+
+function withLook(color, look) {
+  if (typeof color !== "string" || !HEX.test(color)) throw new Error(`unexpected chrome color ${JSON.stringify(color)}`);
+  const base = color.slice(0, 7);
+  return look === "solid" ? base : base + alphaOf(look).toString(16).padStart(2, "0");
+}
+
+async function setLook(look) {
+  const name = shared("layout");
+  if (SHIPPED.includes(name)) throw new Error(`"${name}" is Herdr's own layout and is reset on start`);
+  const file = layoutFile();
+  const text = await readTextFile(file);
+  if (text === null) throw new Error("the layout file was not found");
+  const d = JSON.parse(text);
+  d.colors.chrome = withLook(d.colors?.chrome, look);
+  const next = JSON.stringify(d, null, 2) + "\n";
+  await writeTextFile(file, next, text);
+  if ((await readTextFile(file)) !== next) throw new Error("the layout changed while it was being saved");
+  return look;
+}
+
 export default class WorkspaceChrome extends View {
+  init(_props, cx) {
+    if (props()?.footer) this.loadLook(cx);
+  }
+  loadLook(cx) {
+    cx.spawn(async (cx) => {
+      try {
+        this.look = lookOf(JSON.parse(await readTextFile(layoutFile())));
+        this.note = null;
+      } catch (e) {
+        this.look = null;
+        this.note = `Couldn't read the layout: ${e}`;
+      }
+      cx.notify();
+    });
+  }
+  pick(look, cx) {
+    if (this.saving || look === this.look) return;
+    this.saving = true;
+    cx.spawn(async (cx) => {
+      try {
+        this.look = await setLook(look);
+        try {
+          run("layout.switch", { name: shared("layout") });
+          this.note = null;
+        } catch (e) {
+          this.note = `Couldn't apply the look: ${e}`;
+        }
+      } catch (e) {
+        this.note = `Couldn't save the layout: ${e}`;
+        this.loadLook(cx);
+      }
+      this.saving = false;
+      cx.notify();
+    });
+  }
+  lookBlock(t) {
+    const value = this.look === "solid" ? "Solid" : typeof this.look === "number" ? `Glass ${this.look}%` : "";
+    return v_flex().pt(6).gap(6)
+      .child(h_flex().h(20).px(8).items_center().justify_between().text_size(12)
+        .child(div().text_color(t.dim).child("Look"))
+        .child(div().text_color(t.accent).child(value)))
+      .child(h_flex().h(28).p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
+        .children(SEGMENTS.map((s) => {
+          const on = this.look === s.id;
+          return div().id(`look-${s.id}`).flex_1().h(24).flex().items_center().justify_center().rounded(6).text_size(11.5).cursor_pointer()
+            .accessibility_label(`Look ${s.label}`)
+            .when(on, (el) => el.font_semibold().text_color(t.accent).bg(t.selected).border_1().border_color(t.accent))
+            .when(!on, (el) => el.text_color(t.muted).hover((h) => h.bg(t.hover).text_color(t.foreground)))
+            .on_click((_e, cx) => this.pick(s.id, cx))
+            .child(s.label);
+        })))
+      .when(Boolean(this.note), (el) => el.child(div().px(8).text_size(11).text_color(t.blocked).truncate().child(this.note)));
+  }
   button(id, label, action) {
     const t = theme();
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -57,7 +147,7 @@ export default class WorkspaceChrome extends View {
         .when(collapsed, el => el.px(0).items_center())
         .child(row("settings", "settings", "Settings", false, () => run("app.settings"))
           .when(Boolean(updates().app.ready), el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)))
-        .child(row("appearance", "palette", "Appearance", false, () => run("mod.open", { name: "herdr-glass-bg" })))
+        .when(!collapsed, el => el.child(this.lookBlock(t)))
         .child(row("machine", "plus", "Add machine", true, () => run("mod.open", { name: "machine-add" })));
     }
     // A rail made by dragging the edge, not the button, still needs the second row.
