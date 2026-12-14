@@ -44,7 +44,7 @@ const presetsFile = () => `${appHome()}/polaris-appearance-presets.json`;
 const layoutFile = (name) => `${appHome()}/layouts/${name}.json`;
 const files = { readTextFile, writeTextFile };
 const COLUMN = 360, GAP = 16;
-const TILE = { w: 174, image: 102, gap: 8 };
+const TILE = { w: 174, image: 102, h: 136, gap: 8 };
 
 export default class WorkspaceChrome extends View {
   presets = [];
@@ -169,7 +169,14 @@ export default class WorkspaceChrome extends View {
       .child(body);
   }
   wallpapers(t, wallpaper, pictures) {
+    const none = v_flex().id("wallpaper-none").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
+      .border_1().border_color(wallpaper ? t.border : t.accent).hover((h) => h.bg(t.hover))
+      .accessibility_label("No wallpaper")
+      .on_click((_e, cx) => this.pickWallpaper(null, cx))
+      .child(div().w(TILE.w - 12).h(TILE.image).rounded(7).bg(t.raised))
+      .child(div().px(2).truncate().text_size(11.5).text_color(wallpaper ? t.muted : t.accent).child("None"));
     const tiles = [
+      none,
       ...pictures.map((path) => {
         const on = wallpaper === path;
         return v_flex().id(`wallpaper-${path}`).w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
@@ -187,13 +194,13 @@ export default class WorkspaceChrome extends View {
           .child(svg("mods/polaris-chrome/folder-plus.svg").size(16)))
         .child(div().px(2).truncate().text_size(11.5).text_color(t.muted).child("Add picture")),
     ];
+    const rows = Math.min(Math.ceil(tiles.length / 2), 2);
     return v_flex().w(COLUMN).flex_none().gap(6)
       .child(h_flex().justify_between().items_center()
         .child(div().text_size(11).text_color(t.dim).child("Wallpaper"))
         .when(Boolean(wallpaper), (el) => el.child(div().text_size(11).text_color(t.accent).child(label(wallpaper)))))
-      .child(v_flex().flex_1().h_0().min_h(0)
-        .child(v_flex().id("wallpapers").flex_1().min_h(0).overflow_y_scrollbar().mode("always")
-          .child(h_flex().flex_wrap().gap(TILE.gap).children(tiles))));
+      .child(v_flex().h(rows * TILE.h + (rows - 1) * TILE.gap)
+        .child(h_flex().id("wallpapers").flex_1().min_h(0).flex_wrap().gap(TILE.gap).overflow_y_scrollbar().mode("always").children(tiles)));
   }
   appearance(t) {
     const { look, background, ring } = layoutOptions();

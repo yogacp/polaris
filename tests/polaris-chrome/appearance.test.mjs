@@ -243,6 +243,17 @@ test("matchPreset: a key the preset leaves out matches anything", () => {
   assert.equal(A.matchPreset(presets, { glass: "glass_25", background: "void", wallpaper: null, ring: true }), null);
 });
 
+test("None: a null wallpaper is valid, applies without a missing-file error, and writes the clear root", async () => {
+  const preset = { name: "None", glass: "glass_50", background: "clear", wallpaper: null, ring: true };
+  assert.equal(A.validatePreset(preset), null);
+  assert.equal(A.missingWallpaper(null, [], true), false);
+  assert.equal(A.summaryText({ glass: "glass_50", background: "clear", wallpaper: null, ring: true }), "Glass 50% · Clear · No wallpaper");
+  const s = store({ [S]: SETTINGS, [L]: LAYOUT });
+  await A.applyAppearance(s, PATHS, "Polaris", preset, null);
+  assert.equal(JSON.parse(s.files.get(L)).background, "#00000000");
+  assert.deepEqual(s.writes, [L, S]);
+});
+
 test("defaultPreset returns the default, else the first, else null", () => {
   assert.equal(A.defaultPreset(A.SEED.presets).name, "Polaris");
   assert.equal(A.defaultPreset([presetWith({ name: "Only" })]).name, "Only");
