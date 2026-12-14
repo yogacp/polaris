@@ -6,7 +6,7 @@ A night-sky glass layout and a set of mods for [Herdr](https://github.com/herdrd
 
 ## What's here
 
-- **`layouts/Polaris.json`**: the layout, with a Look choice from Solid to Glass 100%.
+- **`layouts/Polaris.json`**: the layout. Its look is set from the Appearance dialog.
 - **`mods/`**: the mods the layout uses. Each has a `RECIPE.md` that describes what it shows and does.
 
 | Mod | What it does |
@@ -33,7 +33,13 @@ A night-sky glass layout and a set of mods for [Herdr](https://github.com/herdrd
 
 ## The look
 
-Polaris is dark navy with gold accents. The Look choice in the footer switches the panels between Solid and Glass (0 to 100 percent opacity). The default is Glass 50%.
+Polaris is dark navy with gold accents. Open **Appearance** in the footer to change it:
+
+- **Glass**: 0, 25, 50, 75 or 100 percent. The default is 50%.
+- **Background**: Clear, Midnight, Void, Aurora, Nebula or Dusk. Clear keeps the wallpaper.
+- **Wallpaper**: a shipped picture, None, or **Add picture** to copy your own PNG, JPEG, GIF or WebP into the backgrounds folder.
+- **Focus ring**: on or off.
+- **Presets**: save the current choice under a name and switch back to it later. The Polaris preset is the default.
 
 ## The tour
 

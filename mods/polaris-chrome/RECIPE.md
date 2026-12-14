@@ -8,7 +8,7 @@ The brand block at the top of the left sidebar, and the footer at the bottom wit
 - Icons: 32 SVGs from Herdr's `workspace-chrome` (Apache-2.0), plus `palette.svg`.
 
 **How it behaves**
-- Appearance opens the Look choice (Solid, or Glass 0 to 100 percent).
+- Appearance opens the Appearance dialog: Glass 0 to 100 percent, background, wallpaper, focus ring, and presets.
 - Settings runs `app.settings`. Add machine is shown in the footer.
 - The sidebar's edge can be dragged to resize it. The width decides whether it is narrow, not a flag.
 
@@ -25,5 +25,5 @@ The brand block at the top of the left sidebar, and the footer at the bottom wit
 **Done when**
 - `herdr-app check` passes.
 - The brand block is 46 px and the footer 97 px in the Polaris layout.
-- Appearance opens the Look choice, and changing it updates the panels.
+- Appearance opens the Appearance dialog, and changing a choice updates the panels.
 - Show or Hide sidebar toggles the left column.

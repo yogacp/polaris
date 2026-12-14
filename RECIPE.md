@@ -11,10 +11,10 @@ A night-sky glass layout for Herdr. Dark navy wallpaper, gold accents, and panel
 - Right panel, 340 px wide: a stack of blocks, one shown at a time: files, changes, todos, obsidian, extensions, preview, prompts, explorer.
 - Bottom: a 30 px status bar (`polaris-status`).
 - Colours: accent `#f5c04a`, foreground `#f3f5fb`, muted `#9fb0d6`, dim `#6f7fa6`, done `#58c28b`, panel background `#0c17334d`, chrome `#121c3a80`. Theme `graphite`.
-- Look option: Solid, or Glass at 0, 25, 50, 75 or 100 percent. Default is Glass 50%. In Solid, panels use `#1c284cff`.
+- Glass: 0, 25, 50, 75 or 100 percent, set in the Appearance dialog. Default is Glass 50%.
 
 **How it behaves**
-- The Appearance row in the footer changes the Look. Panel opacity follows the Look option. Terminal opacity is set separately in the layout (0.5).
+- The Appearance row in the footer opens the Appearance dialog. Panel opacity follows its Glass setting. Terminal opacity is set separately in the layout (0.5).
 - Agent rows come from Herdr's shipped agents mod. This layout sets the colours they use (accent gold, done green).
 - The tab strip's panel buttons open their panel in the right column: Changes, Explorer, Extensions, Files, Preview, Terminal, Timeline, To-do and Vault.
 - The sidebar can be shown or hidden from the brand block, and dragged to resize (250 px default).
@@ -37,6 +37,6 @@ A night-sky glass layout for Herdr. Dark navy wallpaper, gold accents, and panel
 - `herdr-app check` passes for every folder in `mods/`.
 - `herdr-app status` shows `layout: Polaris` and `errors: []`.
 - Switching to Polaris shows the sidebar, the tab strip, the terminal and the status bar.
-- The Look option changes the panels between Solid and Glass 100%.
+- Changing Glass or Background in the Appearance dialog updates the panels.
 - The Vault, To-do, Extensions, Preview, Timeline and Explorer panels open from the tab strip.
 - `npm test` passes.
