@@ -175,7 +175,7 @@ test("N-07 a preset without a background keeps the current background", async ()
 
 test("N-08 the folder listing skips folders and names with a slash", () => {
   const listed = A.pictureList(["a.png", "dir.png/", "notes.txt", "x/y.png", "polaris-night.png", "", "Zed.jpg"]);
-  assert.deepEqual(listed, ["backgrounds/polaris-night.png", "backgrounds/a.png", "backgrounds/Zed.jpg"]);
+  assert.deepEqual(listed, ["backgrounds/a.png", "backgrounds/Zed.jpg", "backgrounds/polaris-night.png"]);
 });
 
 test("low 3: the real ls -1pL skips folders, links to folders and dangling links", () => {
@@ -260,6 +260,28 @@ test("defaultPreset returns the default, else the first, else null", () => {
   assert.equal(A.defaultPreset([]), null);
 });
 
-test("pictureList keeps the Polaris pictures first", () => {
-  assert.deepEqual(A.pictureList(["zz.png", "polaris-horizon.png", "polaris-night.png"]), ["backgrounds/polaris-night.png", "backgrounds/polaris-horizon.png", "backgrounds/zz.png"]);
+test("pictureList puts the user-added picture first, then the shipped set in its order", () => {
+  assert.deepEqual(A.pictureList(["zz.png", "polaris-horizon.png", "polaris-night.png"]), ["backgrounds/zz.png", "backgrounds/polaris-night.png", "backgrounds/polaris-horizon.png"]);
+});
+
+test("orderPictures lists a user-added picture before the shipped ones", () => {
+  assert.deepEqual(A.orderPictures(["polaris-night.png", "Forest.jpg", "zz.png"], new Map(), A.SHIPPED_PICTURES), ["zz.png", "polaris-night.png", "Forest.jpg"]);
+});
+
+test("orderPictures puts the newest user-added picture first", () => {
+  const mtimes = new Map([["old.png", 1000], ["new.png", 3000], ["mid.png", 2000]]);
+  assert.deepEqual(A.orderPictures(["old.png", "polaris-night.png", "new.png", "mid.png"], mtimes, A.SHIPPED_PICTURES), ["new.png", "mid.png", "old.png", "polaris-night.png"]);
+});
+
+test("orderPictures sorts user-added pictures by name when no mtimes are given", () => {
+  assert.deepEqual(A.orderPictures(["zz.png", "a.png", "polaris-night.png"], new Map(), A.SHIPPED_PICTURES), ["a.png", "zz.png", "polaris-night.png"]);
+});
+
+test("the grid builds Add picture and None first, then the pictures in order", () => {
+  const listed = A.pictureList(["zz.png", "polaris-night.png"], new Map([["zz.png", 1]]));
+  assert.deepEqual(A.gridOrder(listed), ["add", "none", "backgrounds/zz.png", "backgrounds/polaris-night.png"]);
+});
+
+test("a folder with only shipped pictures keeps the shipped order", () => {
+  assert.deepEqual(A.orderPictures(["Violet.jpg", "polaris-horizon.png", "Aurora.jpg", "polaris-night.png"], new Map(), A.SHIPPED_PICTURES), ["polaris-night.png", "polaris-horizon.png", "Aurora.jpg", "Violet.jpg"]);
 });

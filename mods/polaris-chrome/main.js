@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, checking, appHome, exec, readTextFile, writeTextFile, layoutOptions, openOverlay, closeOverlay } from "herdr";
-import { GLASS, BACKGROUNDS, ReportError, label, pictureList, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
+import { GLASS, BACKGROUNDS, ReportError, label, gridOrder, pictureList, pictureNames, TILE_ADD, TILE_NONE, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -71,7 +71,8 @@ export default class WorkspaceChrome extends View {
   async scan(cx) {
     try {
       const r = await exec("ls", ["-1pL", picturesDir()]);
-      const listed = r.code === 0 ? pictureList(r.stdout.split("\n")) : [];
+      const lines = r.code === 0 ? r.stdout.split("\n") : [];
+      const listed = pictureList(lines, await this.modifiedTimes(pictureNames(lines)));
       if (!this.picturesLoaded || listed.join("\n") !== this.pictures.join("\n")) {
         this.pictures = listed;
         this.picturesLoaded = true;
@@ -81,6 +82,14 @@ export default class WorkspaceChrome extends View {
       this.note = "couldn't read backgrounds";
       cx.notify();
     }
+  }
+  // Empty when stat cannot give one time per file, so the pictures then sort by name.
+  async modifiedTimes(names) {
+    if (!names.length) return new Map();
+    const r = await exec("stat", ["-f", "%m", ...names.map((n) => `${picturesDir()}/${n}`)]);
+    const seconds = r.code === 0 ? r.stdout.split("\n").filter((s) => /^\d+$/.test(s)) : [];
+    if (seconds.length !== names.length) return new Map();
+    return new Map(names.map((n, i) => [n, Number(seconds[i]) * 1000]));
   }
   openFolder() {
     exec("sh", ["-c", 'mkdir -p "$1" && { open "$1" 2>/dev/null || xdg-open "$1"; }', "open", picturesDir()]);
@@ -169,31 +178,31 @@ export default class WorkspaceChrome extends View {
       .child(body);
   }
   wallpapers(t, wallpaper, pictures) {
-    const none = v_flex().id("wallpaper-none").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
-      .border_1().border_color(wallpaper ? t.border : t.accent).hover((h) => h.bg(t.hover))
-      .accessibility_label("No wallpaper")
-      .on_click((_e, cx) => this.pickWallpaper(null, cx))
-      .child(div().w(TILE.w - 12).h(TILE.image).rounded(7).bg(t.raised))
-      .child(div().px(2).truncate().text_size(11.5).text_color(wallpaper ? t.muted : t.accent).child("None"));
-    const tiles = [
-      none,
-      ...pictures.map((path) => {
-        const on = wallpaper === path;
-        return v_flex().id(`wallpaper-${path}`).w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
-          .border_1().border_color(on ? t.accent : t.border).hover((h) => h.bg(t.hover))
-          .accessibility_label(`Wallpaper ${label(path)}`)
-          .on_click((_e, cx) => this.pickWallpaper(path, cx))
-          .child(image(path).w(TILE.w - 12).h(TILE.image).rounded(7))
-          .child(div().px(2).truncate().text_size(11.5).text_color(on ? t.accent : t.muted).child(label(path)));
-      }),
-      v_flex().id("wallpaper-add").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
+    const fixed = {
+      [TILE_ADD]: v_flex().id("wallpaper-add").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
         .border_1().border_color(t.border).hover((h) => h.bg(t.hover))
         .accessibility_label("Add picture")
         .on_click(() => this.openFolder())
         .child(div().w(TILE.w - 12).h(TILE.image).rounded(7).flex().items_center().justify_center().border_1().border_dashed().border_color(t.border).text_color(t.muted)
           .child(svg("mods/polaris-chrome/folder-plus.svg").size(16)))
         .child(div().px(2).truncate().text_size(11.5).text_color(t.muted).child("Add picture")),
-    ];
+      [TILE_NONE]: v_flex().id("wallpaper-none").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
+        .border_1().border_color(wallpaper ? t.border : t.accent).hover((h) => h.bg(t.hover))
+        .accessibility_label("No wallpaper")
+        .on_click((_e, cx) => this.pickWallpaper(null, cx))
+        .child(div().w(TILE.w - 12).h(TILE.image).rounded(7).bg(t.raised))
+        .child(div().px(2).truncate().text_size(11.5).text_color(wallpaper ? t.muted : t.accent).child("None")),
+    };
+    const picture = (path) => {
+      const on = wallpaper === path;
+      return v_flex().id(`wallpaper-${path}`).w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
+        .border_1().border_color(on ? t.accent : t.border).hover((h) => h.bg(t.hover))
+        .accessibility_label(`Wallpaper ${label(path)}`)
+        .on_click((_e, cx) => this.pickWallpaper(path, cx))
+        .child(image(path).w(TILE.w - 12).h(TILE.image).rounded(7))
+        .child(div().px(2).truncate().text_size(11.5).text_color(on ? t.accent : t.muted).child(label(path)));
+    };
+    const tiles = gridOrder(pictures).map((key) => fixed[key] ?? picture(key));
     const rows = Math.min(Math.ceil(tiles.length / 2), 2);
     return v_flex().w(COLUMN).flex_none().gap(6)
       .child(h_flex().justify_between().items_center()

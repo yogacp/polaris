@@ -28,7 +28,12 @@ const LOOKS = GLASS.map((g) => g.id);
 const TINTS = BACKGROUNDS.map((b) => b.id);
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
 const PICTURE = /^backgrounds\/[^/\\]+\.(png|jpe?g|webp|gif)$/i;
-const FIRST = ["polaris-night.png", "polaris-aurora.png", "polaris-nebula.png", "polaris-horizon.png"];
+export const SHIPPED_PICTURES = [
+  "polaris-night.png", "polaris-aurora.png", "polaris-nebula.png", "polaris-horizon.png",
+  "Aurora.jpg", "Forest.jpg", "Ocean.jpg", "Rose.jpg", "Sunset.png", "Violet.jpg",
+];
+export const TILE_ADD = "add";
+export const TILE_NONE = "none";
 const CLEAR_ROOT = "#00000000";
 const CHECKS = {
   look: (v) => LOOKS.includes(v),
@@ -50,12 +55,25 @@ export const label = (path) => {
 export const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 // The listing comes from `ls -1pL`: folders, and links to folders, end with a slash. Names with a slash are never plain files.
-export function pictureList(lines) {
-  const rank = (n) => (FIRST.includes(n) ? FIRST.indexOf(n) : FIRST.length);
-  return lines
-    .filter((n) => n && !n.includes("/") && IMAGE.test(n))
-    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-    .map((n) => `backgrounds/${n}`);
+export function pictureNames(lines) {
+  return lines.filter((n) => n && !n.includes("/") && IMAGE.test(n));
+}
+
+// User-added pictures come first, newest first (mtimes maps a name to milliseconds; without
+// it they sort by name). Shipped pictures follow in the order of `shipped`.
+export function orderPictures(names, mtimes, shipped) {
+  const user = names
+    .filter((n) => !shipped.includes(n))
+    .sort((a, b) => (mtimes.get(b) ?? 0) - (mtimes.get(a) ?? 0) || a.localeCompare(b));
+  return [...user, ...shipped.filter((n) => names.includes(n))];
+}
+
+export function pictureList(lines, mtimes = new Map(), shipped = SHIPPED_PICTURES) {
+  return orderPictures(pictureNames(lines), mtimes, shipped).map((n) => `backgrounds/${n}`);
+}
+
+export function gridOrder(paths) {
+  return [TILE_ADD, TILE_NONE, ...paths];
 }
 
 // The reason a preset is unusable, or null. A key that is left out keeps the current value,
