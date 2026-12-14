@@ -3,7 +3,7 @@
 // with the fold button under the traffic lights.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, checking, appHome, readTextFile, writeTextFile } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, checking, appHome, readTextFile, writeTextFile, layoutOptions } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -37,41 +37,34 @@ function fitBrand(collapsed) {
   if (find(layout(), "brand")?.size?.px !== want) run("layout.resize", { id: "brand", px: want });
 }
 
-// Look: Herdr paints the sidebar, tab strip, status bar and brand from the root chrome color,
-// so the Look sets only its alpha and keeps the base, the Polaris navy stays navy.
 const SHIPPED = ["main", "terminals", "win98"];
-const PERCENTS = [0, 25, 50, 75, 100];
-const SEGMENTS = ["solid", ...PERCENTS].map((id) => ({ id, label: id === "solid" ? "Solid" : `${id}%` }));
-const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
-const alphaOf = (p) => Math.round((p / 100) * 255);
-const layoutFile = () => `${appHome()}/layouts/${shared("layout")}.json`;
+const SEGMENTS = [
+  { id: "solid", label: "Solid" },
+  { id: "glass_0", label: "0%" },
+  { id: "glass_25", label: "25%" },
+  { id: "glass_50", label: "50%" },
+  { id: "glass_75", label: "75%" },
+  { id: "glass_100", label: "100%" },
+];
+const settingsFile = () => `${appHome()}/settings.json`;
 
-function lookOf(d) {
-  const color = d.colors?.chrome;
-  if (typeof color !== "string" || !HEX.test(color)) return null;
-  if (color.length === 7) return "solid";
-  const alpha = parseInt(color.slice(7), 16);
-  return PERCENTS.reduce((best, p) => (Math.abs(alphaOf(p) - alpha) < Math.abs(alphaOf(best) - alpha) ? p : best));
-}
-
-function withLook(color, look) {
-  if (typeof color !== "string" || !HEX.test(color)) throw new Error(`unexpected chrome color ${JSON.stringify(color)}`);
-  const base = color.slice(0, 7);
-  return look === "solid" ? base : base + alphaOf(look).toString(16).padStart(2, "0");
+async function readLook() {
+  const text = await readTextFile(settingsFile());
+  if (text === null) throw new Error("settings.json was not found");
+  return JSON.parse(text).layouts?.[shared("layout")]?.look ?? layoutOptions().look;
 }
 
 async function setLook(look) {
   const name = shared("layout");
   if (SHIPPED.includes(name)) throw new Error(`"${name}" is Herdr's own layout and is reset on start`);
-  const file = layoutFile();
+  const file = settingsFile();
   const text = await readTextFile(file);
-  if (text === null) throw new Error("the layout file was not found");
+  if (text === null) throw new Error("settings.json was not found");
   const d = JSON.parse(text);
-  d.colors.chrome = withLook(d.colors?.chrome, look);
+  d.layouts = { ...d.layouts, [name]: { ...d.layouts?.[name], look } };
   const next = JSON.stringify(d, null, 2) + "\n";
   await writeTextFile(file, next, text);
-  if ((await readTextFile(file)) !== next) throw new Error("the layout changed while it was being saved");
-  return look;
+  if ((await readTextFile(file)) !== next) throw new Error("settings.json changed while it was being saved");
 }
 
 export default class WorkspaceChrome extends View {
@@ -81,11 +74,10 @@ export default class WorkspaceChrome extends View {
   loadLook(cx) {
     cx.spawn(async (cx) => {
       try {
-        this.look = lookOf(JSON.parse(await readTextFile(layoutFile())));
-        this.note = null;
+        this.look = await readLook();
       } catch (e) {
-        this.look = null;
-        this.note = `Couldn't read the layout: ${e}`;
+        this.look = undefined;
+        this.note = `Couldn't read the look: ${e}`;
       }
       cx.notify();
     });
@@ -95,23 +87,19 @@ export default class WorkspaceChrome extends View {
     this.saving = true;
     cx.spawn(async (cx) => {
       try {
-        this.look = await setLook(look);
-        try {
-          run("layout.switch", { name: shared("layout") });
-          this.note = null;
-        } catch (e) {
-          this.note = `Couldn't apply the look: ${e}`;
-        }
+        await setLook(look);
+        this.look = await readLook();
+        this.note = null;
       } catch (e) {
-        this.note = `Couldn't save the layout: ${e}`;
-        this.loadLook(cx);
+        this.note = `Couldn't save the look: ${e}`;
       }
       this.saving = false;
       cx.notify();
     });
   }
   lookBlock(t) {
-    const value = this.look === "solid" ? "Solid" : typeof this.look === "number" ? `Glass ${this.look}%` : "";
+    const picked = SEGMENTS.find((s) => s.id === this.look);
+    const value = picked ? (picked.id === "solid" ? "Solid" : `Glass ${picked.label}`) : "";
     return v_flex().pt(6).gap(6)
       .child(h_flex().h(20).px(8).items_center().justify_between().text_size(12)
         .child(div().text_color(t.dim).child("Look"))
