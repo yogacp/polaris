@@ -110,12 +110,12 @@ async function writePresets(presets) {
 }
 
 export default class WorkspaceChrome extends View {
-  init(p, cx) {
-    if (!p?.appearance) return;
+  presets = [];
+  pictures = [];
+  init(_p, cx) {
+    if (!props()?.appearance) return;
     this.nameInput = InputState.new({ placeholder: "Preset name" });
     this.nameInput.on("submit", (_e, cx) => this.savePreset(cx));
-    this.presets = [];
-    this.pictures = [];
     this.scan(cx);
     cx.timer.every(3000, (cx) => this.scan(cx));
     cx.spawn(async (cx) => {
