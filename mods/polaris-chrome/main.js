@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, checking, appHome, exec, readTextFile, writeTextFile, layoutOptions, openOverlay, closeOverlay } from "herdr";
-import { GLASS, BACKGROUNDS, ReportError, label, gridOrder, pictureList, pictureNames, wallpaperIs, addPicture, TILE_ADD, TILE_NONE, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
+import { GLASS, BACKGROUNDS, ReportError, label, gridOrder, pictureList, pictureNames, wallpaperIs, chooseWallpaper, copyWallpaper, TILE_ADD, TILE_NONE, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -93,10 +93,18 @@ export default class WorkspaceChrome extends View {
     return new Map(names.map((n, i) => [n, Number(seconds[i]) * 1000]));
   }
   addPicture(cx) {
-    this.act(cx, async (cx) => {
-      await addPicture(exec, picturesDir());
-      await this.scan(cx);
-    }, "couldn't add the picture");
+    cx.spawn(async (cx) => {
+      try {
+        const chosen = await chooseWallpaper(exec);
+        if (chosen === null) return;
+        await copyWallpaper(exec, picturesDir(), chosen);
+        this.note = null;
+        await this.scan(cx);
+      } catch (e) {
+        this.note = e instanceof ReportError ? e.message : "couldn't add the picture";
+      }
+      cx.notify();
+    });
   }
   act(cx, job, fallback) {
     if (this.saving) return;

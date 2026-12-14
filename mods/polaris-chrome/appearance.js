@@ -26,7 +26,7 @@ export const SEED = {
 };
 const LOOKS = GLASS.map((g) => g.id);
 const TINTS = BACKGROUNDS.map((b) => b.id);
-const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
+const PICTURE_NAME = /^[^.\\/\r\n][^\\/\r\n]*\.(png|jpe?g|webp|gif)$/i;
 const PICTURE = /^backgrounds\/[^/\\]+\.(png|jpe?g|webp|gif)$/i;
 export const SHIPPED_PICTURES = [
   "polaris-night.png", "polaris-aurora.png", "polaris-nebula.png", "polaris-horizon.png",
@@ -56,7 +56,7 @@ export const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCas
 
 // The listing comes from `ls -1pL`: folders, and links to folders, end with a slash. Names with a slash are never plain files.
 export function isPictureName(name) {
-  return !/[\\/]/.test(name) && IMAGE.test(name);
+  return PICTURE_NAME.test(name);
 }
 
 export function pictureNames(lines) {
@@ -87,15 +87,19 @@ export function wallpaperIs(choice, root) {
 }
 
 export const CHOOSER_SCRIPT = 'POSIX path of (choose file of type {"public.image"} with prompt "Choose a wallpaper")';
-const CHOOSER_TIMEOUT = 600000;
-// Exit 3 means the name is taken; cp -n never overwrites.
-const COPY_SCRIPT = 'mkdir -p "$1" && t="$1/$(basename "$2")" && { [ ! -e "$t" ] || exit 3; } && cp -n "$2" "$t"';
+const CHOOSER_TIMEOUT = 120000;
+// Exit 3 means the name is taken, or a file or link already sits at the name; cp -n never overwrites.
+const COPY_SCRIPT = 'mkdir -p "$1" && t="$1/$(basename -- "$2")" && { [ ! -e "$t" ] && [ ! -L "$t" ] || exit 3; } && cp -n -- "$2" "$t"';
 
-// run is exec(command, args, options). Returns the copied file name, or null when the chooser was cancelled.
-export async function addPicture(run, dir) {
+// run is exec(command, args, options). Returns the chosen path, or null when the chooser was cancelled.
+export async function chooseWallpaper(run) {
   const chooser = await run("osascript", ["-e", CHOOSER_SCRIPT], { timeout: CHOOSER_TIMEOUT });
   if (chooser.code !== 0 || !chooser.stdout.trim()) return null;
-  const chosen = chooser.stdout.replace(/\r?\n$/, "");
+  return chooser.stdout.replace(/\r?\n$/, "");
+}
+
+// Returns the copied file name. chosen is passed as an argument, never inside a shell string.
+export async function copyWallpaper(run, dir, chosen) {
   const name = chosen.split("/").pop();
   if (!isPictureName(name)) throw new ReportError("that file is not a picture");
   const copy = await run("sh", ["-c", COPY_SCRIPT, "sh", dir, chosen]);
