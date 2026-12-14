@@ -37,34 +37,26 @@ function fitBrand(collapsed) {
   if (find(layout(), "brand")?.size?.px !== want) run("layout.resize", { id: "brand", px: want });
 }
 
-// Look: the same layout write herdr-glass-bg makes, but it keeps each node's own base color
-// and changes only the alpha, so the Polaris navy stays navy.
+// Look: Herdr paints the sidebar, tab strip, status bar and brand from the root chrome color,
+// so the Look sets only its alpha and keeps the base, the Polaris navy stays navy.
 const SHIPPED = ["main", "terminals", "win98"];
-const CARDS = ["sidebar", "tabs", "status", "panel"];
 const PERCENTS = [0, 25, 50, 75, 100];
 const SEGMENTS = ["solid", ...PERCENTS].map((id) => ({ id, label: id === "solid" ? "Solid" : `${id}%` }));
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 const alphaOf = (p) => Math.round((p / 100) * 255);
 const layoutFile = () => `${appHome()}/layouts/${shared("layout")}.json`;
 
-function nodes(root) {
-  const out = {};
-  const walk = (n) => { if (n?.id) out[n.id] = n; (n?.children ?? []).forEach(walk); };
-  walk(root);
-  return out;
-}
-
 function lookOf(d) {
-  const bg = nodes(d).sidebar?.background;
-  if (typeof bg !== "string" || !HEX.test(bg)) return null;
-  if (bg.length === 7) return "solid";
-  const alpha = parseInt(bg.slice(7), 16);
+  const color = d.colors?.chrome;
+  if (typeof color !== "string" || !HEX.test(color)) return null;
+  if (color.length === 7) return "solid";
+  const alpha = parseInt(color.slice(7), 16);
   return PERCENTS.reduce((best, p) => (Math.abs(alphaOf(p) - alpha) < Math.abs(alphaOf(best) - alpha) ? p : best));
 }
 
-function withLook(bg, look) {
-  if (typeof bg !== "string" || !HEX.test(bg)) throw new Error(`unexpected background ${JSON.stringify(bg)}`);
-  const base = bg.slice(0, 7);
+function withLook(color, look) {
+  if (typeof color !== "string" || !HEX.test(color)) throw new Error(`unexpected chrome color ${JSON.stringify(color)}`);
+  const base = color.slice(0, 7);
   return look === "solid" ? base : base + alphaOf(look).toString(16).padStart(2, "0");
 }
 
@@ -75,9 +67,7 @@ async function setLook(look) {
   const text = await readTextFile(file);
   if (text === null) throw new Error("the layout file was not found");
   const d = JSON.parse(text);
-  const n = nodes(d);
-  for (const id of CARDS) if (n[id]) n[id].background = withLook(n[id].background, look);
-  if (n.main?.content?.pane) n.main.content.pane.background = withLook(n.main.content.pane.background, look);
+  d.colors.chrome = withLook(d.colors?.chrome, look);
   const next = JSON.stringify(d, null, 2) + "\n";
   await writeTextFile(file, next, text);
   if ((await readTextFile(file)) !== next) throw new Error("the layout changed while it was being saved");
