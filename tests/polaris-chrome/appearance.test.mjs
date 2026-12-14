@@ -309,6 +309,14 @@ test("isPictureName refuses other types, no extension, a separator, a leading do
   for (const name of ["a.txt", "a.pdf", "photo", "dir/a.png", "dir\\a.png", ".png", ".hidden.png", "a\nb.png", "a.png\n"]) assert.equal(A.isPictureName(name), false, JSON.stringify(name));
 });
 
+test("the file dialog offers exactly the picture types isPictureName accepts", () => {
+  const candidates = ["png", "jpg", "jpe", "jpeg", "gif", "webp", "heic", "tif", "tiff", "bmp", "svg", "avif", "ico", "psd", "jp2", "jxl"];
+  const accepted = candidates.filter((ext) => A.isPictureName(`a.${ext}`)).sort();
+  assert.deepEqual(Object.keys(A.PICTURE_UTIS).sort(), accepted);
+  const offered = [...A.CHOOSER_SCRIPT.match(/\{([^}]*)\}/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(offered, [...new Set(Object.values(A.PICTURE_UTIS))].sort());
+});
+
 const realRun = (command, args) => {
   const r = spawnSync(command, args, { encoding: "utf8" });
   return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };

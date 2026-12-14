@@ -86,7 +86,16 @@ export function wallpaperIs(choice, root) {
   return choice === null ? root === CLEAR_ROOT : root?.image === choice;
 }
 
-export const CHOOSER_SCRIPT = 'POSIX path of (choose file of type {"public.image"} with prompt "Choose a wallpaper")';
+// The file dialog offers only the types PICTURE_NAME accepts; tests check the two match.
+export const PICTURE_UTIS = {
+  png: "public.png",
+  jpg: "public.jpeg",
+  jpeg: "public.jpeg",
+  gif: "com.compuserve.gif",
+  webp: "org.webmproject.webp",
+};
+const PICTURE_UTI_LIST = [...new Set(Object.values(PICTURE_UTIS))].map((u) => `"${u}"`).join(", ");
+export const CHOOSER_SCRIPT = `POSIX path of (choose file of type {${PICTURE_UTI_LIST}} with prompt "Choose a wallpaper")`;
 const CHOOSER_TIMEOUT = 120000;
 // Exit 3 means the name is taken, or a file or link already sits at the name; cp -n never overwrites.
 const COPY_SCRIPT = 'mkdir -p "$1" && t="$1/$(basename -- "$2")" && { [ ! -e "$t" ] && [ ! -L "$t" ] || exit 3; } && cp -n -- "$2" "$t"';
