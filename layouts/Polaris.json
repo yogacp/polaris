@@ -55,7 +55,7 @@
             }
           },
           "size": {
-            "px": 129
+            "px": 97
           }
         }
       ],
@@ -292,10 +292,6 @@
       "default": "glass_50",
       "choices": [
         {
-          "value": "solid",
-          "label": "Solid"
-        },
-        {
           "value": "glass_0",
           "label": "Glass 0%"
         },
@@ -317,30 +313,6 @@
         }
       ],
       "set": {
-        "solid": {
-          "sidebar": {
-            "background": "#1c284cff"
-          },
-          "tabs": {
-            "background": "#1c284cff"
-          },
-          "panel": {
-            "background": "#1c284cff"
-          },
-          "status": {
-            "background": "#1c284cff"
-          },
-          "main": {
-            "content": {
-              "pane": {
-                "background": "#0c1733ff"
-              }
-            }
-          },
-          "root": {
-            "background": "#0c1733ff"
-          }
-        },
         "glass_0": {
           "sidebar": {
             "background": "#1c284c00"
@@ -459,6 +431,160 @@
           },
           "root": {
             "background": "#00000000"
+          }
+        }
+      }
+    },
+    "colour": {
+      "kind": "choice",
+      "label": "Colour",
+      "description": "A solid colour for the window, or none to keep the glass.",
+      "default": "none",
+      "choices": [
+        {
+          "value": "none",
+          "label": "None"
+        },
+        {
+          "value": "solid_navy",
+          "label": "Navy"
+        },
+        {
+          "value": "solid_ink",
+          "label": "Ink"
+        },
+        {
+          "value": "solid_moss",
+          "label": "Moss"
+        },
+        {
+          "value": "solid_plum",
+          "label": "Plum"
+        },
+        {
+          "value": "solid_slate",
+          "label": "Slate"
+        }
+      ],
+      "set": {
+        "solid_navy": {
+          "sidebar": {
+            "background": "#1c284cff"
+          },
+          "tabs": {
+            "background": "#1c284cff"
+          },
+          "panel": {
+            "background": "#1c284cff"
+          },
+          "status": {
+            "background": "#1c284cff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#11182eff"
+              }
+            }
+          },
+          "root": {
+            "background": "#11182eff"
+          }
+        },
+        "solid_ink": {
+          "sidebar": {
+            "background": "#0e1420ff"
+          },
+          "tabs": {
+            "background": "#0e1420ff"
+          },
+          "panel": {
+            "background": "#0e1420ff"
+          },
+          "status": {
+            "background": "#0e1420ff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#080c13ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#080c13ff"
+          }
+        },
+        "solid_moss": {
+          "sidebar": {
+            "background": "#1d2a22ff"
+          },
+          "tabs": {
+            "background": "#1d2a22ff"
+          },
+          "panel": {
+            "background": "#1d2a22ff"
+          },
+          "status": {
+            "background": "#1d2a22ff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#111914ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#111914ff"
+          }
+        },
+        "solid_plum": {
+          "sidebar": {
+            "background": "#2a1d33ff"
+          },
+          "tabs": {
+            "background": "#2a1d33ff"
+          },
+          "panel": {
+            "background": "#2a1d33ff"
+          },
+          "status": {
+            "background": "#2a1d33ff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#19111fff"
+              }
+            }
+          },
+          "root": {
+            "background": "#19111fff"
+          }
+        },
+        "solid_slate": {
+          "sidebar": {
+            "background": "#26313aff"
+          },
+          "tabs": {
+            "background": "#26313aff"
+          },
+          "panel": {
+            "background": "#26313aff"
+          },
+          "status": {
+            "background": "#26313aff"
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "background": "#171d23ff"
+              }
+            }
+          },
+          "root": {
+            "background": "#171d23ff"
           }
         }
       }
