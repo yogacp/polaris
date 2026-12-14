@@ -4,6 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, checking, appHome, exec, readTextFile, writeTextFile, layoutOptions, openOverlay, closeOverlay } from "herdr";
+import { GLASS, BACKGROUNDS, ReportError, label, pictureList, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -37,111 +38,52 @@ function fitBrand(collapsed) {
   if (find(layout(), "brand")?.size?.px !== want) run("layout.resize", { id: "brand", px: want });
 }
 
-const SHIPPED = ["main", "terminals", "win98"];
-const GLASS = [
-  { id: "glass_0", label: "0%" },
-  { id: "glass_25", label: "25%" },
-  { id: "glass_50", label: "50%" },
-  { id: "glass_75", label: "75%" },
-  { id: "glass_100", label: "100%" },
-];
-// Each colour is the tint the layout's option paints; clear leaves the glass and the wallpaper.
-const BACKGROUNDS = [
-  { id: "clear", label: "Clear" },
-  { id: "midnight", label: "Midnight", color: "#1c2748" },
-  { id: "void", label: "Void", color: "#10151f" },
-  { id: "aurora", label: "Aurora", color: "#1f2a1f" },
-  { id: "nebula", label: "Nebula", color: "#2a1d2a" },
-  { id: "dusk", label: "Dusk", color: "#262f35" },
-];
-const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
-const FIRST = ["polaris-night.png", "polaris-aurora.png", "polaris-nebula.png", "polaris-horizon.png"];
-const SEED = {
-  presets: [{ name: "Polaris", default: true, glass: "glass_50", background: "clear", wallpaper: "backgrounds/polaris-night.png", ring: true }],
-};
 const settingsFile = () => `${appHome()}/settings.json`;
 const picturesDir = () => `${appHome()}/backgrounds`;
 const presetsFile = () => `${appHome()}/polaris-appearance-presets.json`;
-const label = (path) => {
-  const stem = path.split("/").pop().replace(/\.[^.]+$/, "").replace(/^polaris-/, "");
-  return stem.charAt(0).toUpperCase() + stem.slice(1);
-};
-
-async function setOptions(changes) {
-  const name = shared("layout");
-  if (SHIPPED.includes(name)) throw new Error(`"${name}" is Herdr's own layout and is reset on start`);
-  const file = settingsFile();
-  const text = await readTextFile(file);
-  if (text === null) throw new Error("settings.json was not found");
-  const d = JSON.parse(text);
-  d.layouts = { ...d.layouts, [name]: { ...d.layouts?.[name], ...changes } };
-  const next = JSON.stringify(d, null, 2) + "\n";
-  await writeTextFile(file, next, text);
-  if ((await readTextFile(file)) !== next) throw new Error("settings.json changed while it was being saved");
-}
-
-async function setWallpaper(path) {
-  const name = shared("layout");
-  if (SHIPPED.includes(name)) throw new Error(`"${name}" is Herdr's own layout and is reset on start`);
-  const file = `${appHome()}/layouts/${name}.json`;
-  const text = await readTextFile(file);
-  if (text === null) throw new Error(`${name}.json was not found`);
-  const d = JSON.parse(text);
-  d.background = path ? { image: path, fit: "cover" } : "#00000000";
-  const next = JSON.stringify(d, null, 2) + "\n";
-  await writeTextFile(file, next, text);
-  if ((await readTextFile(file)) !== next) throw new Error("the layout changed while it was being saved");
-  run("layout.switch", { name });
-}
-
-async function readPresets() {
-  const text = await readTextFile(presetsFile());
-  if (text === null) {
-    const seed = JSON.stringify(SEED, null, 2) + "\n";
-    await writeTextFile(presetsFile(), seed, null);
-    return SEED.presets;
-  }
-  return JSON.parse(text).presets ?? [];
-}
-
-async function writePresets(presets) {
-  const text = await readTextFile(presetsFile());
-  await writeTextFile(presetsFile(), JSON.stringify({ presets }, null, 2) + "\n", text);
-}
+const layoutFile = (name) => `${appHome()}/layouts/${name}.json`;
+const files = { readTextFile, writeTextFile };
 
 export default class WorkspaceChrome extends View {
   presets = [];
   pictures = [];
-  init(_p, cx) {
-    if (!props()?.appearance) return;
+  picturesLoaded = false;
+  init(p, cx) {
+    if (!(props()?.appearance || p?.appearance)) return;
     this.nameInput = InputState.new({ placeholder: "Preset name" });
     this.nameInput.on("submit", (_e, cx) => this.savePreset(cx));
     this.scan(cx);
     cx.timer.every(3000, (cx) => this.scan(cx));
     cx.spawn(async (cx) => {
       try {
-        this.presets = await readPresets();
+        const read = await readPresets(files, presetsFile());
+        this.presets = read.presets;
+        this.note = read.dropped ? "presets file is invalid" : null;
       } catch (e) {
-        this.note = `Couldn't read the presets: ${e}`;
+        this.note = e instanceof ReportError ? e.message : "couldn't read presets";
       }
       cx.notify();
     });
   }
   // Rereads backgrounds/, so a picture added in the file manager shows up while the dialog is open.
   async scan(cx) {
-    const r = await exec("ls", ["-1", picturesDir()]);
-    const files = r.code === 0 ? r.stdout.split("\n").filter((n) => IMAGE.test(n)) : [];
-    const rank = (n) => (FIRST.includes(n) ? FIRST.indexOf(n) : FIRST.length);
-    const pictures = files.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((n) => `backgrounds/${n}`);
-    if (pictures.join("\n") !== this.pictures.join("\n")) {
-      this.pictures = pictures;
+    try {
+      const r = await exec("ls", ["-1pL", picturesDir()]);
+      const listed = r.code === 0 ? pictureList(r.stdout.split("\n")) : [];
+      if (!this.picturesLoaded || listed.join("\n") !== this.pictures.join("\n")) {
+        this.pictures = listed;
+        this.picturesLoaded = true;
+        cx.notify();
+      }
+    } catch {
+      this.note = "couldn't read backgrounds";
       cx.notify();
     }
   }
   openFolder() {
     exec("sh", ["-c", 'mkdir -p "$1" && { open "$1" 2>/dev/null || xdg-open "$1"; }', "open", picturesDir()]);
   }
-  act(cx, job) {
+  act(cx, job, fallback) {
     if (this.saving) return;
     this.saving = true;
     cx.spawn(async (cx) => {
@@ -149,7 +91,7 @@ export default class WorkspaceChrome extends View {
         await job();
         this.note = null;
       } catch (e) {
-        this.note = `Couldn't save: ${e}`;
+        this.note = e instanceof ReportError ? e.message : fallback;
       }
       this.saving = false;
       cx.notify();
@@ -157,57 +99,61 @@ export default class WorkspaceChrome extends View {
   }
   write(changes, cx) {
     if (Object.entries(changes).every(([key, value]) => layoutOptions()[key] === value)) return;
-    this.act(cx, () => setOptions(changes));
+    this.act(cx, () => setOptions(files, settingsFile(), shared("layout"), changes), "couldn't save the look");
+  }
+  pickWallpaper(path, cx) {
+    const name = shared("layout");
+    this.act(cx, async () => {
+      await setWallpaper(files, layoutFile(name), name, path);
+      run("layout.switch", { name });
+    }, "couldn't save the look");
   }
   applyPreset(preset, cx) {
+    const name = shared("layout");
     this.act(cx, async () => {
-      await setOptions({ look: preset.glass, background: preset.background, ring: preset.ring });
-      await setWallpaper(preset.wallpaper);
-    });
+      await applyAppearance(files, { settings: settingsFile(), layout: layoutFile(name) }, name, preset, this.picturesLoaded ? this.pictures : null);
+      run("layout.switch", { name });
+    }, "couldn't save the look");
   }
   savePreset(cx) {
-    const name = this.nameInput.value().trim();
-    if (!name) {
-      this.note = "Give the preset a name first.";
+    if (!this.nameInput) {
+      this.note = "Reopen the dialog to save a preset.";
       cx.notify();
       return;
     }
+    const name = this.nameInput.value();
     const { look, background, ring } = layoutOptions();
     const wallpaper = layout()?.background?.image ?? null;
     this.act(cx, async () => {
-      const presets = await readPresets();
-      if (presets.some((p) => p.name === name)) throw new Error(`a preset named “${name}” exists`);
-      const next = [...presets, { name, default: false, glass: look, background, wallpaper, ring }];
-      await writePresets(next);
-      this.presets = next;
+      this.presets = await saveNewPreset(files, presetsFile(), { name, glass: look, background, wallpaper, ring });
       this.nameInput.set_value("");
-    });
+    }, "couldn't save presets");
   }
   deletePreset(name, cx) {
     this.act(cx, async () => {
-      const next = (await readPresets()).filter((p) => p.name !== name);
-      await writePresets(next);
-      this.presets = next;
-    });
+      this.presets = await removeSavedPreset(files, presetsFile(), name);
+    }, "couldn't save presets");
   }
   reset(cx) {
-    const preset = this.presets.find((p) => p.default) ?? this.presets[0];
+    const preset = defaultPreset(this.presets);
     if (preset) this.applyPreset(preset, cx);
   }
   preview(t) {
     const { look, background, ring } = layoutOptions();
     const wallpaper = layout()?.background?.image ?? null;
-    const match = this.presets.find((p) => p.glass === look && p.background === background && p.wallpaper === wallpaper && p.ring === ring);
-    const glass = GLASS.find((g) => g.id === look)?.label ?? "";
-    const tint = BACKGROUNDS.find((b) => b.id === background)?.label ?? "Clear";
-    const picture = wallpaper ? `${label(wallpaper)} wallpaper` : "No wallpaper";
+    const state = { glass: look, background, wallpaper, ring };
+    const missing = missingWallpaper(wallpaper, this.pictures, this.picturesLoaded);
+    const match = matchPreset(this.presets, state);
+    const tile = missing
+      ? div().w(56).h(38).rounded(6).flex_none().flex().items_center().justify_center().bg(t.raised).text_size(9).text_color(t.blocked).child("Missing")
+      : wallpaper ? image(wallpaper).w(56).h(38).rounded(6).flex_none() : div().w(56).h(38).rounded(6).flex_none().bg(t.raised);
     return h_flex().p(10).gap(12).items_center().rounded(10).border_1().border_color(t.border).bg(t.background)
-      .child(wallpaper ? image(wallpaper).w(56).h(38).rounded(6).flex_none() : div().w(56).h(38).rounded(6).flex_none().bg(t.raised))
+      .child(tile)
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().gap(6).items_center()
           .child(div().font_semibold().text_color(t.foreground).truncate().child(match?.name ?? "Custom"))
           .when(Boolean(match?.default), (el) => el.px(6).py(1).rounded(4).text_size(10).text_color(t.accent).bg(t.selected).child("Default")))
-        .child(div().text_size(11.5).text_color(t.muted).truncate().child(`Glass ${glass} · ${tint} · ${picture}`)))
+        .child(div().text_size(11.5).text_color(t.muted).truncate().child(summaryText(state, missing))))
       .child(div().id("appearance-reset").h(26).px(10).flex().items_center().gap(4).rounded(6).border_1().border_color(t.border).text_size(12).text_color(t.muted).cursor_pointer()
         .hover((h) => h.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => this.reset(cx))
@@ -269,7 +215,7 @@ export default class WorkspaceChrome extends View {
             const on = wallpaper === path;
             return v_flex().id(`wallpaper-${path}`).w(62).items_center().gap(4).cursor_pointer()
               .accessibility_label(`Wallpaper ${label(path)}`)
-              .on_click((_e, cx) => this.act(cx, () => setWallpaper(path)))
+              .on_click((_e, cx) => this.pickWallpaper(path, cx))
               .child(image(path).w(62).h(40).rounded(6).border_1().border_color(on ? t.accent : t.border))
               .child(div().w_full().text_size(10.5).text_center().truncate().text_color(on ? t.accent : t.muted).child(label(path)));
           }))

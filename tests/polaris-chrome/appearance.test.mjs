@@ -1,0 +1,254 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as A from "../../mods/polaris-chrome/appearance.js";
+
+const P = "/home/x/polaris-appearance-presets.json";
+const S = "/home/x/settings.json";
+const L = "/home/x/layouts/Polaris.json";
+const PATHS = { settings: S, layout: L };
+const PICTURES = ["backgrounds/polaris-night.png", "backgrounds/polaris-aurora.png"];
+const SEEDED = JSON.stringify(A.SEED, null, 2) + "\n";
+const SETTINGS = JSON.stringify({ layouts: { Polaris: { look: "glass_50", background: "midnight", ring: true } } }, null, 2) + "\n";
+const LAYOUT = JSON.stringify({ id: "root", background: "#00000000" }, null, 2) + "\n";
+
+// A stub of the host's file calls. writeTextFile refuses when the file is not as `expected` says,
+// like the host. `hooks` can change a file between reads or make a write fail.
+function store(initial = {}, hooks = {}) {
+  const files = new Map(Object.entries(initial));
+  const writes = [];
+  const reads = [];
+  const current = (p) => (files.has(p) ? files.get(p) : null);
+  return {
+    files,
+    writes,
+    reads,
+    readTextFile: async (p) => {
+      reads.push(p);
+      const text = current(p);
+      if (hooks.afterRead) hooks.afterRead(p, files, reads.length);
+      return text;
+    },
+    writeTextFile: async (p, text, expected) => {
+      writes.push(p);
+      if (hooks.failWrite && hooks.failWrite(p, writes.length)) throw new Error("EACCES /private/secret");
+      if (current(p) !== expected) throw new Error("file changed while it was being saved");
+      if (hooks.corruptWrite) text = hooks.corruptWrite(text);
+      files.set(p, text);
+      return null;
+    },
+  };
+}
+
+const presetWith = (over) => ({ name: "Mine", glass: "glass_25", background: "dusk", wallpaper: "backgrounds/polaris-night.png", ring: false, ...over });
+const rejects = (promise, pattern) => assert.rejects(promise, (e) => { assert.match(e.message, pattern); return true; });
+
+test("the seeded Polaris preset is valid", () => {
+  assert.equal(A.validatePreset(A.SEED.presets[0]), null);
+});
+
+test("N-01 a corrupt presets file is refused and not overwritten", async () => {
+  for (const bad of ["{not json", "null", "[]", "{}", '{"presets":"x"}']) {
+    const s = store({ [P]: bad });
+    await rejects(A.saveNewPreset(s, P, presetWith({ name: "New" })), /presets file is invalid/);
+    await rejects(A.removeSavedPreset(s, P, "Polaris"), /presets file is invalid/);
+    assert.equal(s.writes.length, 0, `wrote over ${bad}`);
+    assert.equal(s.files.get(P), bad);
+  }
+});
+
+test("N-02 an invalid preset is refused before anything is written", async () => {
+  const cases = [
+    { glass: "glass_10" },
+    { background: "neon" },
+    { wallpaper: "backgrounds/x.exe" },
+    { wallpaper: "backgrounds/../../x.png" },
+    { ring: "yes" },
+  ];
+  for (const over of cases) {
+    const s = store({ [P]: SEEDED });
+    await rejects(A.saveNewPreset(s, P, presetWith({ name: "Bad", ...over })), /the preset /);
+    assert.equal(s.writes.length, 0, JSON.stringify(over));
+  }
+  const s = store({ [S]: SETTINGS, [L]: LAYOUT });
+  await rejects(A.applyAppearance(s, PATHS, "Polaris", { name: "Bad", glass: "glass_50", background: "neon", ring: true, wallpaper: null }, PICTURES), /the preset has an unknown background/);
+  assert.equal(s.writes.length, 0);
+});
+
+test("N-02 layout values are checked before settings.json is written", async () => {
+  const s = store({ [S]: SETTINGS });
+  await rejects(A.setOptions(s, S, "Polaris", { look: "glass_10" }), /look “glass_10” is not a choice/);
+  await rejects(A.setOptions(s, S, "Polaris", { hue: "red" }), /unknown option/);
+  assert.equal(s.writes.length, 0);
+});
+
+test("N-03 an empty name is refused with its own message", async () => {
+  const s = store({ [P]: SEEDED });
+  await rejects(A.saveNewPreset(s, P, presetWith({ name: "   " })), /Give the preset a name first/);
+  assert.equal(s.writes.length, 0);
+});
+
+test("N-03 names match case-insensitively and ignore surrounding spaces", async () => {
+  const s = store({ [P]: SEEDED });
+  await rejects(A.saveNewPreset(s, P, presetWith({ name: "polaris" })), /a preset named “polaris” exists/);
+  await rejects(A.saveNewPreset(s, P, presetWith({ name: " POLARIS " })), /exists/);
+  assert.equal(s.writes.length, 0);
+  const saved = await A.saveNewPreset(s, P, presetWith({ name: "  Mine  " }));
+  assert.equal(saved.at(-1).name, "Mine");
+});
+
+test("N-04 the default preset cannot be deleted, even when the button is bypassed", async () => {
+  const s = store({ [P]: SEEDED });
+  await rejects(A.removeSavedPreset(s, P, "Polaris"), /default preset and cannot be deleted/);
+  assert.equal(s.writes.length, 0);
+  assert.throws(() => A.removePreset(A.SEED.presets, "Polaris"), /cannot be deleted/);
+});
+
+test("N-05 a write that reads back different text is reported, not treated as saved", async () => {
+  const s = store({ [P]: SEEDED }, { corruptWrite: () => "{}" });
+  await rejects(A.saveNewPreset(s, P, presetWith({ name: "New" })), /changed while it was being saved/);
+});
+
+test("low 4: the presets file is read once before the write, and a change between reads is refused", async () => {
+  const s = store({ [P]: SEEDED }, {
+    afterRead: (p, files, n) => {
+      if (n === 1) files.set(p, JSON.stringify({ presets: [] }));
+    },
+  });
+  await rejects(A.saveNewPreset(s, P, presetWith({ name: "New" })), /file changed/);
+  assert.equal(s.reads.filter((p) => p === P).length, 1);
+  assert.equal(s.writes.length, 1);
+  assert.equal(s.files.get(P), JSON.stringify({ presets: [] }));
+});
+
+test("medium 1: entries that fail validation are dropped, the good ones kept", () => {
+  const text = JSON.stringify({
+    presets: [
+      { name: "Good", glass: "glass_50", background: "clear", wallpaper: null, ring: true },
+      { name: "Bad wall", glass: "glass_50", wallpaper: "/etc/passwd" },
+      { name: "Bad glass", glass: "glass_10", ring: true },
+      { name: "Bad tint", glass: "glass_50", background: "neon", ring: true },
+      { name: "Bad ring", glass: "glass_50", ring: "yes" },
+    ],
+  });
+  const { presets, dropped } = A.parsePresets(text);
+  assert.deepEqual(presets.map((p) => p.name), ["Good"]);
+  assert.equal(dropped, 4);
+});
+
+test("medium 1: a key left out is not written as undefined, and keeps the current value", async () => {
+  const { presets } = A.parsePresets(JSON.stringify({ presets: [{ name: "Half", glass: "glass_25" }] }));
+  assert.equal("background" in presets[0], false);
+  assert.equal("ring" in presets[0], false);
+  const s = store({ [S]: SETTINGS, [L]: LAYOUT });
+  await A.applyAppearance(s, PATHS, "Polaris", presets[0], PICTURES);
+  const written = JSON.parse(s.files.get(S)).layouts.Polaris;
+  assert.equal(written.look, "glass_25");
+  assert.equal(written.background, "midnight");
+  assert.equal(written.ring, true);
+  assert.equal(s.files.get(S).includes("undefined"), false);
+});
+
+test("medium 2: malformed presets files and null entries never reach the dialog as a non-array", () => {
+  for (const bad of ['{"presets":"x"}', "null", '"text"', "[1,2]"]) {
+    assert.throws(() => A.parsePresets(bad), /presets file is invalid/);
+  }
+  const { presets, dropped } = A.parsePresets(JSON.stringify({ presets: [null, 5, "x", presetWith({ name: "Ok" })] }));
+  assert.ok(Array.isArray(presets));
+  assert.deepEqual(presets.map((p) => p.name), ["Ok"]);
+  assert.equal(dropped, 3);
+});
+
+test("N-07 a preset without a background keeps the current background", async () => {
+  const preset = { name: "NoBg", glass: "glass_25", wallpaper: null, ring: false };
+  assert.equal(A.validatePreset(preset), null);
+  assert.deepEqual(A.optionsOf(preset), { look: "glass_25", ring: false });
+  const s = store({ [S]: SETTINGS, [L]: LAYOUT });
+  await A.applyAppearance(s, PATHS, "Polaris", preset, PICTURES);
+  const written = JSON.parse(s.files.get(S)).layouts.Polaris;
+  assert.equal(written.background, "midnight");
+  assert.equal(written.look, "glass_25");
+});
+
+test("N-08 the folder listing skips folders and names with a slash", () => {
+  const listed = A.pictureList(["a.png", "dir.png/", "notes.txt", "x/y.png", "polaris-night.png", "", "Zed.jpg"]);
+  assert.deepEqual(listed, ["backgrounds/polaris-night.png", "backgrounds/a.png", "backgrounds/Zed.jpg"]);
+});
+
+test("low 3: the real ls -1pL skips folders, links to folders and dangling links", () => {
+  const dir = mkdtempSync(join(tmpdir(), "polaris-pictures-"));
+  try {
+    mkdirSync(join(dir, "real-dir"));
+    mkdirSync(join(dir, "folder.png"));
+    writeFileSync(join(dir, "a.png"), "x");
+    symlinkSync(join(dir, "a.png"), join(dir, "link-file.png"));
+    symlinkSync(join(dir, "real-dir"), join(dir, "link-dir.png"));
+    symlinkSync(join(dir, "nowhere"), join(dir, "dangling.png"));
+    const lines = execFileSync("ls", ["-1pL", dir], { encoding: "utf8" }).split("\n");
+    assert.deepEqual(A.pictureList(lines), ["backgrounds/a.png", "backgrounds/link-file.png"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("N-10 when settings.json fails, the layout is put back to the text read before it", async () => {
+  const s = store({ [S]: SETTINGS, [L]: LAYOUT }, { failWrite: (p) => p === S });
+  await rejects(A.applyAppearance(s, PATHS, "Polaris", presetWith({ name: "X", wallpaper: "backgrounds/polaris-aurora.png" }), PICTURES), /wallpaper was put back/);
+  assert.deepEqual(s.writes, [L, S, L]);
+  assert.equal(s.files.get(L), LAYOUT);
+});
+
+test("N-10 when the rollback also fails, the message says the wallpaper could not be put back", async () => {
+  const s = store({ [S]: SETTINGS, [L]: LAYOUT }, { failWrite: (p, n) => p === S || n > 1 });
+  await rejects(A.applyAppearance(s, PATHS, "Polaris", presetWith({ name: "X", wallpaper: "backgrounds/polaris-aurora.png" }), PICTURES), /could not be put back/);
+});
+
+test("N-10 a successful apply writes the layout first, then settings", async () => {
+  const s = store({ [S]: SETTINGS, [L]: LAYOUT });
+  await A.applyAppearance(s, PATHS, "Polaris", presetWith({ name: "X", wallpaper: "backgrounds/polaris-aurora.png" }), PICTURES);
+  assert.deepEqual(s.writes, [L, S]);
+  assert.equal(JSON.parse(s.files.get(L)).background.image, "backgrounds/polaris-aurora.png");
+});
+
+test("N-11 saving the same preset twice keeps one entry", async () => {
+  const s = store({ [P]: SEEDED });
+  const first = await A.saveNewPreset(s, P, presetWith({ name: "Twice" }));
+  assert.equal(first.length, 2);
+  await rejects(A.saveNewPreset(s, P, presetWith({ name: "Twice" })), /exists/);
+  assert.equal(JSON.parse(s.files.get(P)).presets.length, 2);
+});
+
+test("missing wallpaper: an apply refuses without writing, and the summary says missing", async () => {
+  const s = store({ [S]: SETTINGS, [L]: LAYOUT });
+  await rejects(A.applyAppearance(s, PATHS, "Polaris", presetWith({ name: "Gone", wallpaper: "backgrounds/deleted.png" }), PICTURES), /is missing/);
+  await rejects(A.applyAppearance(s, PATHS, "Polaris", presetWith({ name: "Gone", wallpaper: "backgrounds/polaris-night.png" }), null), /still loading/);
+  assert.equal(s.writes.length, 0);
+  assert.equal(A.missingWallpaper("backgrounds/deleted.png", PICTURES, true), true);
+  assert.equal(A.missingWallpaper("backgrounds/deleted.png", PICTURES, false), false);
+  assert.match(A.summaryText({ glass: "glass_50", background: "clear", wallpaper: "backgrounds/deleted.png", ring: true }, true), /Deleted wallpaper missing$/);
+});
+
+test("low 6: parse errors carry a fixed message, host errors do not reach the dialog as ReportError", async () => {
+  assert.throws(() => A.parsePresets("{bad"), (e) => e instanceof A.ReportError && e.message === "presets file is invalid");
+  const s = store({ [P]: SEEDED }, { failWrite: () => true });
+  await assert.rejects(A.saveNewPreset(s, P, presetWith({ name: "New" })), (e) => !(e instanceof A.ReportError) && /EACCES/.test(e.message));
+});
+
+test("matchPreset: a key the preset leaves out matches anything", () => {
+  const presets = [{ name: "Partial", glass: "glass_50", ring: true }];
+  assert.equal(A.matchPreset(presets, { glass: "glass_50", background: "void", wallpaper: null, ring: true })?.name, "Partial");
+  assert.equal(A.matchPreset(presets, { glass: "glass_25", background: "void", wallpaper: null, ring: true }), null);
+});
+
+test("defaultPreset returns the default, else the first, else null", () => {
+  assert.equal(A.defaultPreset(A.SEED.presets).name, "Polaris");
+  assert.equal(A.defaultPreset([presetWith({ name: "Only" })]).name, "Only");
+  assert.equal(A.defaultPreset([]), null);
+});
+
+test("pictureList keeps the Polaris pictures first", () => {
+  assert.deepEqual(A.pictureList(["zz.png", "polaris-horizon.png", "polaris-night.png"]), ["backgrounds/polaris-night.png", "backgrounds/polaris-horizon.png", "backgrounds/zz.png"]);
+});
