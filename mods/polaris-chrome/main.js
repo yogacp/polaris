@@ -43,6 +43,8 @@ const picturesDir = () => `${appHome()}/backgrounds`;
 const presetsFile = () => `${appHome()}/polaris-appearance-presets.json`;
 const layoutFile = (name) => `${appHome()}/layouts/${name}.json`;
 const files = { readTextFile, writeTextFile };
+const COLUMN = 360, GAP = 16;
+const TILE = { w: 174, image: 102, h: 136, gap: 8 };
 
 export default class WorkspaceChrome extends View {
   presets = [];
@@ -166,12 +168,39 @@ export default class WorkspaceChrome extends View {
         .when(Boolean(value), (el) => el.child(div().text_size(11).text_color(t.accent).child(value))))
       .child(body);
   }
+  wallpapers(t, wallpaper, pictures) {
+    const tiles = [
+      ...pictures.map((path) => {
+        const on = wallpaper === path;
+        return v_flex().id(`wallpaper-${path}`).w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
+          .border_1().border_color(on ? t.accent : t.border).hover((h) => h.bg(t.hover))
+          .accessibility_label(`Wallpaper ${label(path)}`)
+          .on_click((_e, cx) => this.pickWallpaper(path, cx))
+          .child(image(path).w(TILE.w - 12).h(TILE.image).rounded(7))
+          .child(div().px(2).truncate().text_size(11.5).text_color(on ? t.accent : t.muted).child(label(path)));
+      }),
+      v_flex().id("wallpaper-add").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
+        .border_1().border_color(t.border).hover((h) => h.bg(t.hover))
+        .accessibility_label("Add picture")
+        .on_click(() => this.openFolder())
+        .child(div().w(TILE.w - 12).h(TILE.image).rounded(7).flex().items_center().justify_center().border_1().border_dashed().border_color(t.border).text_color(t.muted)
+          .child(svg("mods/polaris-chrome/folder-plus.svg").size(16)))
+        .child(div().px(2).truncate().text_size(11.5).text_color(t.muted).child("Add picture")),
+    ];
+    const rows = Math.min(Math.ceil(tiles.length / 2), 2);
+    return v_flex().w(COLUMN).flex_none().gap(6)
+      .child(h_flex().justify_between().items_center()
+        .child(div().text_size(11).text_color(t.dim).child("Wallpaper"))
+        .when(Boolean(wallpaper), (el) => el.child(div().text_size(11).text_color(t.accent).child(label(wallpaper)))))
+      .child(v_flex().h(rows * TILE.h + (rows - 1) * TILE.gap)
+        .child(v_flex().id("wallpapers").flex_1().min_h(0).overflow_y_scrollbar().mode("always")
+          .child(h_flex().flex_wrap().gap(TILE.gap).children(tiles))));
+  }
   appearance(t) {
     const { look, background, ring } = layoutOptions();
     const wallpaper = layout()?.background?.image ?? null;
-    const pictures = this.pictures;
     const glass = GLASS.find((g) => g.id === look)?.label;
-    return v_flex().size_full().bg(t.popover).p(12).gap(12).text_size(13)
+    return v_flex().size_full().bg(t.popover).p(GAP).gap(GAP).text_size(13)
       .child(h_flex().h(26).items_center().justify_between()
         .child(div().font_semibold().text_color(t.foreground).child("Appearance"))
         .child(div().id("appearance-close").size(26).flex().items_center().justify_center().rounded(6).text_color(t.muted).cursor_pointer()
@@ -179,67 +208,54 @@ export default class WorkspaceChrome extends View {
           .accessibility_label("Close")
           .on_click(() => closeOverlay(props().overlay))
           .child(svg("mods/polaris-chrome/x.svg").size(13))))
-      .child(this.preview(t))
-      .child(this.section(t, "Glass", glass, h_flex().h(28).p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
-        .children(GLASS.map((s) => {
-          const on = look === s.id;
-          return div().id(`glass-${s.id}`).flex_1().h(24).flex().items_center().justify_center().rounded(6).text_size(11.5).cursor_pointer()
-            .accessibility_label(`Glass ${s.label}`)
-            .when(on, (el) => el.font_semibold().text_color(t.accent).bg(t.selected).border_1().border_color(t.accent))
-            .when(!on, (el) => el.text_color(t.muted).hover((h) => h.bg(t.hover).text_color(t.foreground)))
-            .on_click((_e, cx) => this.write({ look: s.id }, cx))
-            .child(s.label);
-        }))))
-      .child(this.section(t, "Backgrounds", BACKGROUNDS.find((b) => b.id === background)?.label, h_flex().gap(5)
-        .children(BACKGROUNDS.map((s) => {
-          const on = background === s.id;
-          return v_flex().id(`background-${s.id}`).flex_1().min_w(0).items_center().gap(4).py(4).rounded(8).border_1().cursor_pointer()
-            .border_color(on ? t.accent : t.border)
-            .when(on, (el) => el.bg(t.selected))
-            .when(!on, (el) => el.hover((h) => h.bg(t.hover)))
-            .accessibility_label(`Background ${s.label}`)
-            .on_click((_e, cx) => this.write({ background: s.id }, cx))
-            .child(div().size(22).rounded(6).bg(s.color ?? t.raised).border_1().border_color(t.border))
-            .child(div().w_full().px(2).text_size(10.5).text_center().truncate().text_color(on ? t.foreground : t.muted).child(s.label));
-        }))))
-      .child(h_flex().h(28).items_center().justify_between()
-        .child(div().text_size(12).text_color(t.muted).child("Focus ring"))
-        .child(div().id("ring-switch").w(34).h(20).p(2).flex().items_center().rounded_full().border_1().border_color(ring ? t.accent : t.border).bg(ring ? t.selected : t.background).cursor_pointer()
-          .accessibility_label(ring ? "Focus ring on" : "Focus ring off")
-          .when(ring, (el) => el.justify_end())
-          .on_click((_e, cx) => this.write({ ring: !ring }, cx))
-          .child(div().size(14).rounded_full().bg(ring ? t.accent : t.dim))))
-      .child(this.section(t, "Wallpaper", wallpaper ? label(wallpaper) : null, div().id("wallpapers").max_h(160).overflow_y_scroll()
-        .child(h_flex().flex_wrap().gap(6)
-          .children(pictures.map((path) => {
-            const on = wallpaper === path;
-            return v_flex().id(`wallpaper-${path}`).w(62).items_center().gap(4).cursor_pointer()
-              .accessibility_label(`Wallpaper ${label(path)}`)
-              .on_click((_e, cx) => this.pickWallpaper(path, cx))
-              .child(image(path).w(62).h(40).rounded(6).border_1().border_color(on ? t.accent : t.border))
-              .child(div().w_full().text_size(10.5).text_center().truncate().text_color(on ? t.accent : t.muted).child(label(path)));
-          }))
-          .child(v_flex().id("wallpaper-add").w(62).items_center().gap(4).cursor_pointer()
-            .accessibility_label("Add picture")
-            .on_click(() => this.openFolder())
-            .child(div().w(62).h(40).flex().items_center().justify_center().rounded(6).border_1().border_color(t.border).border_dashed().text_color(t.muted)
-              .child(svg("mods/polaris-chrome/folder-plus.svg").size(16)))
-            .child(div().w_full().text_size(10.5).text_center().text_color(t.muted).child("Add picture"))))))
-      .child(this.section(t, "Presets", null, v_flex().gap(6)
-        .child(h_flex().flex_wrap().gap(6)
-          .children(this.presets.map((p) => h_flex().id(`preset-${p.name}`).h(24).pl(8).pr(p.default ? 8 : 2).gap(4).items_center().rounded(6).border_1().border_color(t.border).text_size(11.5).text_color(t.muted)
-            .hover((h) => h.bg(t.hover).text_color(t.foreground))
-            .child(div().id(`preset-apply-${p.name}`).cursor_pointer().on_click((_e, cx) => this.applyPreset(p, cx)).child(p.name))
-            .when(!p.default, (el) => el.child(div().id(`preset-delete-${p.name}`).size(20).flex().items_center().justify_center().rounded(4).cursor_pointer()
-              .accessibility_label(`Delete preset ${p.name}`)
-              .on_click((_e, cx) => this.deletePreset(p.name, cx))
-              .child(svg("mods/polaris-chrome/x.svg").size(10)))))))
-        .child(h_flex().gap(6).items_center()
-          .child(div().flex_1().child(this.nameInput ? Input.new(this.nameInput) : null))
-          .child(div().id("preset-save").h(28).px(10).flex().items_center().rounded(6).border_1().border_color(t.border).text_size(12).text_color(t.muted).cursor_pointer()
-            .hover((h) => h.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => this.savePreset(cx))
-            .child("Save")))))
+      .child(h_flex().gap(GAP).flex_1().min_h(0)
+        .child(v_flex().w(COLUMN).flex_none().gap(12)
+          .child(this.preview(t))
+          .child(this.section(t, "Glass", glass, h_flex().h(28).p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
+            .children(GLASS.map((s) => {
+              const on = look === s.id;
+              return div().id(`glass-${s.id}`).flex_1().h(24).flex().items_center().justify_center().rounded(6).text_size(11.5).cursor_pointer()
+                .accessibility_label(`Glass ${s.label}`)
+                .when(on, (el) => el.font_semibold().text_color(t.accent).bg(t.selected).border_1().border_color(t.accent))
+                .when(!on, (el) => el.text_color(t.muted).hover((h) => h.bg(t.hover).text_color(t.foreground)))
+                .on_click((_e, cx) => this.write({ look: s.id }, cx))
+                .child(s.label);
+            }))))
+          .child(this.section(t, "Backgrounds", BACKGROUNDS.find((b) => b.id === background)?.label, h_flex().gap(5)
+            .children(BACKGROUNDS.map((s) => {
+              const on = background === s.id;
+              return v_flex().id(`background-${s.id}`).flex_1().min_w(0).items_center().gap(4).py(4).rounded(8).border_1().cursor_pointer()
+                .border_color(on ? t.accent : t.border)
+                .when(on, (el) => el.bg(t.selected))
+                .when(!on, (el) => el.hover((h) => h.bg(t.hover)))
+                .accessibility_label(`Background ${s.label}`)
+                .on_click((_e, cx) => this.write({ background: s.id }, cx))
+                .child(div().size(22).rounded(6).bg(s.color ?? t.raised).border_1().border_color(t.border))
+                .child(div().w_full().px(2).text_size(10.5).text_center().truncate().text_color(on ? t.foreground : t.muted).child(s.label));
+            }))))
+          .child(h_flex().h(28).items_center().justify_between()
+            .child(div().text_size(12).text_color(t.muted).child("Focus ring"))
+            .child(div().id("ring-switch").w(34).h(20).p(2).flex().items_center().rounded_full().border_1().border_color(ring ? t.accent : t.border).bg(ring ? t.selected : t.background).cursor_pointer()
+              .accessibility_label(ring ? "Focus ring on" : "Focus ring off")
+              .when(ring, (el) => el.justify_end())
+              .on_click((_e, cx) => this.write({ ring: !ring }, cx))
+              .child(div().size(14).rounded_full().bg(ring ? t.accent : t.dim))))
+          .child(this.section(t, "Presets", null, v_flex().gap(6)
+            .child(h_flex().flex_wrap().gap(6)
+              .children(this.presets.map((p) => h_flex().id(`preset-${p.name}`).h(24).pl(8).pr(p.default ? 8 : 2).gap(4).items_center().rounded(6).border_1().border_color(t.border).text_size(11.5).text_color(t.muted)
+                .hover((h) => h.bg(t.hover).text_color(t.foreground))
+                .child(div().id(`preset-apply-${p.name}`).cursor_pointer().on_click((_e, cx) => this.applyPreset(p, cx)).child(p.name))
+                .when(!p.default, (el) => el.child(div().id(`preset-delete-${p.name}`).size(20).flex().items_center().justify_center().rounded(4).cursor_pointer()
+                  .accessibility_label(`Delete preset ${p.name}`)
+                  .on_click((_e, cx) => this.deletePreset(p.name, cx))
+                  .child(svg("mods/polaris-chrome/x.svg").size(10)))))))
+            .child(h_flex().gap(6).items_center()
+              .child(div().flex_1().child(this.nameInput ? Input.new(this.nameInput) : null))
+              .child(div().id("preset-save").h(28).px(10).flex().items_center().rounded(6).border_1().border_color(t.border).text_size(12).text_color(t.muted).cursor_pointer()
+                .hover((h) => h.bg(t.hover).text_color(t.foreground))
+                .on_click((_e, cx) => this.savePreset(cx))
+                .child("Save"))))))
+        .child(this.wallpapers(t, wallpaper, this.pictures)))
       .when(Boolean(this.note), (el) => el.child(div().text_size(11).text_color(t.blocked).truncate().child(this.note)));
   }
   button(id, label, action) {
@@ -262,7 +278,7 @@ export default class WorkspaceChrome extends View {
         .when(collapsed, el => el.px(0).items_center())
         .child(row("settings", "settings", "Settings", false, () => run("app.settings"))
           .when(Boolean(updates().app.ready), el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)))
-        .child(row("appearance", "palette", "Appearance", false, () => openOverlay({ mod: "polaris-chrome", kind: "dialog", width: 360, height: 640, props: { appearance: true } })))
+        .child(row("appearance", "palette", "Appearance", false, () => openOverlay({ mod: "polaris-chrome", kind: "dialog", width: 768, height: 460, props: { appearance: true } })))
         .child(row("machine", "plus", "Add machine", true, () => run("mod.open", { name: "machine-add" })));
     }
     // A rail made by dragging the edge, not the button, still needs the second row.
