@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, checking, appHome, exec, readTextFile, writeTextFile, layoutOptions, openOverlay, closeOverlay } from "herdr";
-import { GLASS, BACKGROUNDS, ReportError, label, gridOrder, pictureList, pictureNames, TILE_ADD, TILE_NONE, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
+import { GLASS, BACKGROUNDS, ReportError, label, gridOrder, pictureList, pictureNames, wallpaperIs, TILE_ADD, TILE_NONE, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -44,6 +44,7 @@ const presetsFile = () => `${appHome()}/polaris-appearance-presets.json`;
 const layoutFile = (name) => `${appHome()}/layouts/${name}.json`;
 const files = { readTextFile, writeTextFile };
 const COLUMN = 360, GAP = 16;
+// h = border 1 + padding 5 + image 102 + gap 6 + label 16 + padding 5 + border 1.
 const TILE = { w: 174, image: 102, h: 136, gap: 8 };
 
 export default class WorkspaceChrome extends View {
@@ -113,6 +114,7 @@ export default class WorkspaceChrome extends View {
     this.act(cx, () => setOptions(files, settingsFile(), shared("layout"), changes), "couldn't save the look");
   }
   pickWallpaper(path, cx) {
+    if (wallpaperIs(path, layout()?.background)) return;
     const name = shared("layout");
     this.act(cx, async () => {
       await setWallpaper(files, layoutFile(name), name, path);
@@ -177,7 +179,8 @@ export default class WorkspaceChrome extends View {
         .when(Boolean(value), (el) => el.child(div().text_size(11).text_color(t.accent).child(value))))
       .child(body);
   }
-  wallpapers(t, wallpaper, pictures) {
+  wallpapers(t, wallpaper, noneOn, pictures) {
+    const tileLabel = (text, color) => div().px(2).truncate().line_height("16px").text_size(11.5).text_color(color).child(text);
     const fixed = {
       [TILE_ADD]: v_flex().id("wallpaper-add").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
         .border_1().border_color(t.border).hover((h) => h.bg(t.hover))
@@ -185,13 +188,13 @@ export default class WorkspaceChrome extends View {
         .on_click(() => this.openFolder())
         .child(div().w(TILE.w - 12).h(TILE.image).rounded(7).flex().items_center().justify_center().border_1().border_dashed().border_color(t.border).text_color(t.muted)
           .child(svg("mods/polaris-chrome/folder-plus.svg").size(16)))
-        .child(div().px(2).truncate().text_size(11.5).text_color(t.muted).child("Add picture")),
+        .child(tileLabel("Add picture", t.muted)),
       [TILE_NONE]: v_flex().id("wallpaper-none").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
-        .border_1().border_color(wallpaper ? t.border : t.accent).hover((h) => h.bg(t.hover))
+        .border_1().border_color(noneOn ? t.accent : t.border).hover((h) => h.bg(t.hover))
         .accessibility_label("No wallpaper")
         .on_click((_e, cx) => this.pickWallpaper(null, cx))
         .child(div().w(TILE.w - 12).h(TILE.image).rounded(7).bg(t.raised))
-        .child(div().px(2).truncate().text_size(11.5).text_color(wallpaper ? t.muted : t.accent).child("None")),
+        .child(tileLabel("None", noneOn ? t.accent : t.muted)),
     };
     const picture = (path) => {
       const on = wallpaper === path;
@@ -200,7 +203,7 @@ export default class WorkspaceChrome extends View {
         .accessibility_label(`Wallpaper ${label(path)}`)
         .on_click((_e, cx) => this.pickWallpaper(path, cx))
         .child(image(path).w(TILE.w - 12).h(TILE.image).rounded(7))
-        .child(div().px(2).truncate().text_size(11.5).text_color(on ? t.accent : t.muted).child(label(path)));
+        .child(tileLabel(label(path), on ? t.accent : t.muted));
     };
     const tiles = gridOrder(pictures).map((key) => fixed[key] ?? picture(key));
     const rows = Math.min(Math.ceil(tiles.length / 2), 2);
@@ -208,12 +211,14 @@ export default class WorkspaceChrome extends View {
       .child(h_flex().justify_between().items_center()
         .child(div().text_size(11).text_color(t.dim).child("Wallpaper"))
         .when(Boolean(wallpaper), (el) => el.child(div().text_size(11).text_color(t.accent).child(label(wallpaper)))))
-      .child(v_flex().h(rows * TILE.h + (rows - 1) * TILE.gap)
-        .child(h_flex().id("wallpapers").flex_1().min_h(0).flex_wrap().gap(TILE.gap).overflow_y_scrollbar().mode("always").children(tiles)));
+      .child(v_flex().h(rows * (TILE.h + TILE.gap) - TILE.gap)
+        .child(v_flex().id("wallpapers").flex_1().min_h(0).overflow_y_scrollbar().mode("always")
+          .child(h_flex().flex_wrap().gap(TILE.gap).children(tiles))));
   }
   appearance(t) {
     const { look, background, ring } = layoutOptions();
     const wallpaper = layout()?.background?.image ?? null;
+    const noneOn = wallpaperIs(null, layout()?.background);
     const glass = GLASS.find((g) => g.id === look)?.label;
     return v_flex().size_full().bg(t.popover).p(GAP).gap(GAP).text_size(13)
       .child(h_flex().h(26).items_center().justify_between()
@@ -270,7 +275,7 @@ export default class WorkspaceChrome extends View {
                 .hover((h) => h.bg(t.hover).text_color(t.foreground))
                 .on_click((_e, cx) => this.savePreset(cx))
                 .child("Save"))))))
-        .child(this.wallpapers(t, wallpaper, this.pictures)))
+        .child(this.wallpapers(t, wallpaper, noneOn, this.pictures)))
       .when(Boolean(this.note), (el) => el.child(div().text_size(11).text_color(t.blocked).truncate().child(this.note)));
   }
   button(id, label, action) {

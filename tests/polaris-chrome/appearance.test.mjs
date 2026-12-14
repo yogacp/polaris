@@ -282,6 +282,21 @@ test("the grid builds Add picture and None first, then the pictures in order", (
   assert.deepEqual(A.gridOrder(listed), ["add", "none", "backgrounds/zz.png", "backgrounds/polaris-night.png"]);
 });
 
+test("None is selected only for the clear root with no picture", () => {
+  assert.equal(A.wallpaperIs(null, "#00000000"), true);
+  assert.equal(A.wallpaperIs(null, { image: "backgrounds/polaris-night.png", fit: "cover" }), false);
+  assert.equal(A.wallpaperIs(null, "#1c2748"), false);
+  assert.equal(A.wallpaperIs(null, { gradient: ["#2a6cbd", "#0b2a57"], angle: 165 }), false);
+  assert.equal(A.wallpaperIs(null, undefined), false);
+});
+
+test("a picture is selected only when the root shows that picture", () => {
+  const root = { image: "backgrounds/polaris-night.png", fit: "cover" };
+  assert.equal(A.wallpaperIs("backgrounds/polaris-night.png", root), true);
+  assert.equal(A.wallpaperIs("backgrounds/Forest.jpg", root), false);
+  assert.equal(A.wallpaperIs("backgrounds/polaris-night.png", "#00000000"), false);
+});
+
 test("a folder with only shipped pictures keeps the shipped order", () => {
   assert.deepEqual(A.orderPictures(["Violet.jpg", "polaris-horizon.png", "Aurora.jpg", "polaris-night.png"], new Map(), A.SHIPPED_PICTURES), ["polaris-night.png", "polaris-horizon.png", "Aurora.jpg", "Violet.jpg"]);
 });

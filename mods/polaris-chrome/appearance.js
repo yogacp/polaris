@@ -76,6 +76,12 @@ export function gridOrder(paths) {
   return [TILE_ADD, TILE_NONE, ...paths];
 }
 
+// choice is a picture path, or null for None. None is the clear root with no picture: a solid
+// or gradient root is a background, not None.
+export function wallpaperIs(choice, root) {
+  return choice === null ? root === CLEAR_ROOT : root?.image === choice;
+}
+
 // The reason a preset is unusable, or null. A key that is left out keeps the current value,
 // so only the keys that are present are checked.
 export function validatePreset(p) {
