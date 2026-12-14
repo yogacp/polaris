@@ -1,6 +1,7 @@
 {
   "id": "root",
   "type": "row",
+  "toast": "polaris-bubble",
   "children": [
     {
       "id": "sidebar",
