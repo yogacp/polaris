@@ -44,7 +44,7 @@ const presetsFile = () => `${appHome()}/polaris-appearance-presets.json`;
 const layoutFile = (name) => `${appHome()}/layouts/${name}.json`;
 const files = { readTextFile, writeTextFile };
 const COLUMN = 360, GAP = 16;
-const TILE = { w: 174, image: 102, h: 136, gap: 8 };
+const TILE = { w: 174, image: 102, gap: 8 };
 
 export default class WorkspaceChrome extends View {
   presets = [];
@@ -187,12 +187,11 @@ export default class WorkspaceChrome extends View {
           .child(svg("mods/polaris-chrome/folder-plus.svg").size(16)))
         .child(div().px(2).truncate().text_size(11.5).text_color(t.muted).child("Add picture")),
     ];
-    const rows = Math.min(Math.ceil(tiles.length / 2), 2);
     return v_flex().w(COLUMN).flex_none().gap(6)
       .child(h_flex().justify_between().items_center()
         .child(div().text_size(11).text_color(t.dim).child("Wallpaper"))
         .when(Boolean(wallpaper), (el) => el.child(div().text_size(11).text_color(t.accent).child(label(wallpaper)))))
-      .child(v_flex().h(rows * TILE.h + (rows - 1) * TILE.gap)
+      .child(v_flex().flex_1().h_0().min_h(0)
         .child(v_flex().id("wallpapers").flex_1().min_h(0).overflow_y_scrollbar().mode("always")
           .child(h_flex().flex_wrap().gap(TILE.gap).children(tiles))));
   }
@@ -208,7 +207,7 @@ export default class WorkspaceChrome extends View {
           .accessibility_label("Close")
           .on_click(() => closeOverlay(props().overlay))
           .child(svg("mods/polaris-chrome/x.svg").size(13))))
-      .child(h_flex().gap(GAP).flex_1().min_h(0)
+      .child(h_flex().gap(GAP).items_stretch()
         .child(v_flex().w(COLUMN).flex_none().gap(12)
           .child(this.preview(t))
           .child(this.section(t, "Glass", glass, h_flex().h(28).p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
