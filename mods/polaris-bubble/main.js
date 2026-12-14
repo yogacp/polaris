@@ -3,8 +3,9 @@
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, run, theme, panes, spaces } from "herdr";
+import { props, closeOverlay, run, theme, panes, spaces, window, exec, checking } from "herdr";
 import { levelToken, agentWhat, locationLine, firstLine } from "./bubble-logic.js";
+import { shouldNotifySystem, systemCommand } from "./system-notify.js";
 
 function agentLocation(p) {
   const terminal = p.action?.name === "agent.focus" ? p.action.args?.terminal : null;
@@ -16,9 +17,26 @@ function agentLocation(p) {
   return locationLine(space?.name, agentWhat({ title: pane.title, terminal, programName: pane.program?.name }, tab));
 }
 
+// Each notification opens its own overlay copy, so init runs once per notification (render runs again on every notify).
+function postSystemNotification(p) {
+  if (checking()) return;
+  const win = window();
+  if (!shouldNotifySystem(win)) return;
+  const call = systemCommand(win?.platform, { title: p.title, body: p.body });
+  if (!call) return;
+  const failed = (why) => console.log(`polaris-bubble: system notification failed: ${why}`);
+  exec(call.command, call.args).then(
+    (r) => {
+      if (r.code !== 0) failed(`${call.command} exited ${r.code}: ${String(r.stderr ?? "").trim().split("\n", 1)[0]}`);
+    },
+    (e) => failed(`${call.command} did not start: ${String(e?.message ?? e)}`),
+  );
+}
+
 export default class Bubble extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
+    postSystemNotification(props() ?? {});
   }
 
   render() {

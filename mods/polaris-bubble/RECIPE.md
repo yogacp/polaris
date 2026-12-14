@@ -15,11 +15,12 @@ A small glass card that stands in for Herdr's notification bar: when an agent ne
 - Keyboard: the card takes focus with Tab. Enter or Space runs the action and closes; Escape closes without running it.
 - No timer of its own. Herdr's `timeout` dismisses it.
 - Nothing moves or animates.
+- When Herdr is not the active window, the same notification also goes to the OS notification centre: macOS through `osascript`, Linux through `notify-send`, Windows through a PowerShell balloon tip. The card still shows either way. macOS may ask once for notification permission for `osascript` (or Script Editor). No notification is posted when the platform is unknown.
 
 **Built from**
 - Layout: `layouts/Polaris.json`, root key `"toast": "polaris-bubble"`. Herdr shows this mod for every `notify()` and for Herdr's own notifications.
-- Mod file: `main.js` (the view), `bubble-logic.js` (pure helpers: level colour, title cleanup, location join), `mod.json` (`place: none`).
-- Herdr functions: `props`, `closeOverlay`, `run`, `theme`, `panes`, `spaces`; gpui-kit: `div`, `image`; gpui-base: `h_flex`, `v_flex`.
+- Mod file: `main.js` (the view), `bubble-logic.js` (pure helpers: level colour, title cleanup, location join), `system-notify.js` (pure helpers: when and how to post the OS notification), `mod.json` (`place: none`).
+- Herdr functions: `props`, `closeOverlay`, `run`, `theme`, `panes`, `spaces`, `window`, `exec`, `checking`; gpui-kit: `div`, `image`; gpui-base: `h_flex`, `v_flex`.
 - Command: `run(action.name, action.args)`, usually `agent.focus {terminal}`.
 
 **Watch out**
@@ -32,4 +33,4 @@ A small glass card that stands in for Herdr's notification bar: when an agent ne
 - `herdr-app check mods/polaris-bubble` passes.
 - `npm test` passes, including `tests/polaris-bubble/bubble.test.mjs`.
 - `layouts/Polaris.json` has `"toast": "polaris-bubble"` at the root and still parses.
-- Not verified yet, needs a running window: a notification from `notify()` shows as a rounded card, not a bar; the dot colour matches the level; a click runs the action and closes it; Tab reaches the card and Enter runs it; a long title and a long location line truncate.
+- Not verified yet, needs a running window: a notification from `notify()` shows as a rounded card, not a bar; the dot colour matches the level; a click runs the action and closes it; Tab reaches the card and Enter runs it; a long title and a long location line truncate; an OS notification appears on macOS, Linux and Windows when Herdr is in the background, and the macOS permission prompt shows once.
