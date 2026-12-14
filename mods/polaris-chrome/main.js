@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, checking, appHome, exec, readTextFile, writeTextFile, layoutOptions, openOverlay, closeOverlay } from "herdr";
-import { GLASS, BACKGROUNDS, ReportError, label, gridOrder, pictureList, pictureNames, wallpaperIs, TILE_ADD, TILE_NONE, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
+import { GLASS, BACKGROUNDS, ReportError, label, gridOrder, pictureList, pictureNames, wallpaperIs, addPicture, TILE_ADD, TILE_NONE, readPresets, saveNewPreset, removeSavedPreset, applyAppearance, setOptions, setWallpaper, defaultPreset, matchPreset, missingWallpaper, summaryText } from "./appearance.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -92,15 +92,18 @@ export default class WorkspaceChrome extends View {
     if (seconds.length !== names.length) return new Map();
     return new Map(names.map((n, i) => [n, Number(seconds[i]) * 1000]));
   }
-  openFolder() {
-    exec("sh", ["-c", 'mkdir -p "$1" && { open "$1" 2>/dev/null || xdg-open "$1"; }', "open", picturesDir()]);
+  addPicture(cx) {
+    this.act(cx, async (cx) => {
+      await addPicture(exec, picturesDir());
+      await this.scan(cx);
+    }, "couldn't add the picture");
   }
   act(cx, job, fallback) {
     if (this.saving) return;
     this.saving = true;
     cx.spawn(async (cx) => {
       try {
-        await job();
+        await job(cx);
         this.note = null;
       } catch (e) {
         this.note = e instanceof ReportError ? e.message : fallback;
@@ -185,7 +188,7 @@ export default class WorkspaceChrome extends View {
       [TILE_ADD]: v_flex().id("wallpaper-add").w(TILE.w).p(5).gap(6).rounded(10).cursor_pointer()
         .border_1().border_color(t.border).hover((h) => h.bg(t.hover))
         .accessibility_label("Add picture")
-        .on_click(() => this.openFolder())
+        .on_click((_e, cx) => this.addPicture(cx))
         .child(div().w(TILE.w - 12).h(TILE.image).rounded(7).flex().items_center().justify_center().border_1().border_dashed().border_color(t.border).text_color(t.muted)
           .child(svg("mods/polaris-chrome/folder-plus.svg").size(16)))
         .child(tileLabel("Add picture", t.muted)),

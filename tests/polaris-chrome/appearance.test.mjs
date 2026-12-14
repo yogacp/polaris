@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as A from "../../mods/polaris-chrome/appearance.js";
@@ -299,4 +299,72 @@ test("a picture is selected only when the root shows that picture", () => {
 
 test("a folder with only shipped pictures keeps the shipped order", () => {
   assert.deepEqual(A.orderPictures(["Violet.jpg", "polaris-horizon.png", "Aurora.jpg", "polaris-night.png"], new Map(), A.SHIPPED_PICTURES), ["polaris-night.png", "polaris-horizon.png", "Aurora.jpg", "Violet.jpg"]);
+});
+
+test("isPictureName accepts the five image types and refuses other names", () => {
+  for (const name of ["a.png", "a.jpg", "a.jpeg", "a.webp", "a.gif", "A.PNG"]) assert.equal(A.isPictureName(name), true, name);
+  for (const name of ["a.txt", "a.pdf", "photo", "dir/a.png", "dir\\a.png"]) assert.equal(A.isPictureName(name), false, name);
+});
+
+const realRun = (command, args) => {
+  const r = spawnSync(command, args, { encoding: "utf8" });
+  return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+};
+const chooserReturns = (chosen) => (command, args, options) => (command === "osascript" ? chosen : realRun(command, args, options));
+
+test("a cancelled chooser does nothing: no copy, and no error", async () => {
+  const calls = [];
+  const cancelled = async (command, args) => {
+    calls.push(command);
+    return { code: 1, stdout: "", stderr: "User canceled." };
+  };
+  const dir = mkdtempSync(join(tmpdir(), "polaris-add-"));
+  try {
+    assert.equal(await A.addPicture(cancelled, dir), null);
+    assert.deepEqual(calls, ["osascript"]);
+    assert.equal(await A.addPicture(async () => ({ code: 0, stdout: "\n", stderr: "" }), dir), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a duplicate name is refused and the existing picture is kept", async () => {
+  const src = mkdtempSync(join(tmpdir(), "polaris-src-"));
+  const dir = mkdtempSync(join(tmpdir(), "polaris-add-"));
+  try {
+    writeFileSync(join(src, "wall.png"), "new");
+    writeFileSync(join(dir, "wall.png"), "old");
+    await assert.rejects(A.addPicture(chooserReturns({ code: 0, stdout: `${join(src, "wall.png")}\n`, stderr: "" }), dir), (e) => e instanceof A.ReportError && e.message === "a picture with that name is already there");
+    assert.equal(readFileSync(join(dir, "wall.png"), "utf8"), "old");
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a picture whose path has spaces and quotes is copied without a shell string", async () => {
+  const src = mkdtempSync(join(tmpdir(), "polaris-src-"));
+  const dir = join(mkdtempSync(join(tmpdir(), "polaris-add-")), "backgrounds");
+  try {
+    const file = join(src, "it's a \"sky\".png");
+    writeFileSync(file, "sky");
+    assert.equal(await A.addPicture(chooserReturns({ code: 0, stdout: `${file}\n`, stderr: "" }), dir), 'it\'s a "sky".png');
+    assert.equal(readFileSync(join(dir, 'it\'s a "sky".png'), "utf8"), "sky");
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+    rmSync(join(dir, ".."), { recursive: true, force: true });
+  }
+});
+
+test("a chosen file that is not a picture is refused and not copied", async () => {
+  const src = mkdtempSync(join(tmpdir(), "polaris-src-"));
+  const dir = mkdtempSync(join(tmpdir(), "polaris-add-"));
+  try {
+    writeFileSync(join(src, "notes.txt"), "x");
+    await assert.rejects(A.addPicture(chooserReturns({ code: 0, stdout: `${join(src, "notes.txt")}\n`, stderr: "" }), dir), (e) => e instanceof A.ReportError && e.message === "that file is not a picture");
+    assert.equal(existsSync(join(dir, "notes.txt")), false);
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

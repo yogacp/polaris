@@ -55,8 +55,12 @@ export const label = (path) => {
 export const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 // The listing comes from `ls -1pL`: folders, and links to folders, end with a slash. Names with a slash are never plain files.
+export function isPictureName(name) {
+  return !/[\\/]/.test(name) && IMAGE.test(name);
+}
+
 export function pictureNames(lines) {
-  return lines.filter((n) => n && !n.includes("/") && IMAGE.test(n));
+  return lines.filter((n) => n && isPictureName(n));
 }
 
 // User-added pictures come first, newest first (mtimes maps a name to milliseconds; without
@@ -80,6 +84,24 @@ export function gridOrder(paths) {
 // or gradient root is a background, not None.
 export function wallpaperIs(choice, root) {
   return choice === null ? root === CLEAR_ROOT : root?.image === choice;
+}
+
+export const CHOOSER_SCRIPT = 'POSIX path of (choose file of type {"public.image"} with prompt "Choose a wallpaper")';
+const CHOOSER_TIMEOUT = 600000;
+// Exit 3 means the name is taken; cp -n never overwrites.
+const COPY_SCRIPT = 'mkdir -p "$1" && t="$1/$(basename "$2")" && { [ ! -e "$t" ] || exit 3; } && cp -n "$2" "$t"';
+
+// run is exec(command, args, options). Returns the copied file name, or null when the chooser was cancelled.
+export async function addPicture(run, dir) {
+  const chooser = await run("osascript", ["-e", CHOOSER_SCRIPT], { timeout: CHOOSER_TIMEOUT });
+  if (chooser.code !== 0 || !chooser.stdout.trim()) return null;
+  const chosen = chooser.stdout.replace(/\r?\n$/, "");
+  const name = chosen.split("/").pop();
+  if (!isPictureName(name)) throw new ReportError("that file is not a picture");
+  const copy = await run("sh", ["-c", COPY_SCRIPT, "sh", dir, chosen]);
+  if (copy.code === 3) throw new ReportError("a picture with that name is already there");
+  if (copy.code !== 0) throw new Error("copy failed");
+  return name;
 }
 
 // The reason a preset is unusable, or null. A key that is left out keeps the current value,
