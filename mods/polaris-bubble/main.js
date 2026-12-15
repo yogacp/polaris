@@ -17,20 +17,36 @@ function agentLocation(p) {
   return locationLine(space?.name, agentWhat({ title: pane.title, terminal, programName: pane.program?.name }, tab));
 }
 
+// herdr-app is looked up on the user's PATH at runtime, never hardcoded. Null means the click cannot open the agent.
+async function herdrAppPath() {
+  try {
+    const r = await exec("/bin/sh", ["-c", "command -v herdr-app"]);
+    const path = r.code === 0 ? r.stdout.trim() : "";
+    if (path) return path;
+  } catch (e) {
+    console.log(`polaris-bubble: could not look up herdr-app: ${String(e?.message ?? e)}`);
+    return null;
+  }
+  console.log("polaris-bubble: herdr-app not found on PATH; the macOS notification will not open the agent on click");
+  return null;
+}
+
 // Each notification opens its own overlay copy, so init runs once per notification (render runs again on every notify).
-function postSystemNotification(p) {
+async function postSystemNotification(p) {
   if (checking()) return;
   const win = window();
   if (!shouldNotifySystem(win)) return;
-  const call = systemCommand(win?.platform, { title: p.title, body: p.body });
+  const platform = win?.platform;
+  const herdrApp = platform === "macos" && p.action?.name === "agent.focus" ? await herdrAppPath() : null;
+  const call = systemCommand(platform, { title: p.title, body: p.body, action: p.action, herdrApp });
   if (!call) return;
   const failed = (why) => console.log(`polaris-bubble: system notification failed: ${why}`);
-  exec(call.command, call.args).then(
-    (r) => {
-      if (r.code !== 0) failed(`${call.command} exited ${r.code}: ${String(r.stderr ?? "").trim().split("\n", 1)[0]}`);
-    },
-    (e) => failed(`${call.command} did not start: ${String(e?.message ?? e)}`),
-  );
+  try {
+    const r = await exec(call.command, call.args);
+    if (r.code !== 0) failed(`${call.command} exited ${r.code}: ${String(r.stderr ?? "").trim().split("\n", 1)[0]}`);
+  } catch (e) {
+    failed(`${call.command} did not start: ${String(e?.message ?? e)}`);
+  }
 }
 
 export default class Bubble extends View {

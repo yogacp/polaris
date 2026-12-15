@@ -15,7 +15,10 @@ A small glass card that stands in for Herdr's notification bar: when an agent ne
 - Keyboard: the card takes focus with Tab. Enter or Space runs the action and closes; Escape closes without running it.
 - No timer of its own. Herdr's `timeout` dismisses it.
 - Nothing moves or animates.
-- When Herdr is not the active window, the same notification also goes to the OS notification centre: macOS through `osascript`, Linux through `notify-send`, Windows through a PowerShell balloon tip. The card still shows either way. macOS may ask once for notification permission for `osascript` (or Script Editor). No notification is posted when the platform is unknown.
+- When Herdr is not the active window, the same notification also goes to the OS notification centre: macOS through `terminal-notifier`, Linux through `notify-send`, Windows through a PowerShell balloon tip. The card still shows either way.
+- macOS: `terminal-notifier` must be installed with Homebrew (`brew install terminal-notifier`). Clicking the macOS notification opens the agent through `herdr-app do agent.focus --terminal <id>`, found on the user's PATH at runtime. If `herdr-app` is not found, the notification still posts, without a click action. If `terminal-notifier` is missing, nothing is posted and the card still shows.
+- macOS may ask once for notification permission for `terminal-notifier`: allow it in System Settings > Notifications.
+- No notification is posted when the platform is unknown.
 
 **Built from**
 - Layout: `layouts/Polaris.json`, root key `"toast": "polaris-bubble"`. Herdr shows this mod for every `notify()` and for Herdr's own notifications.
