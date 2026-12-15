@@ -100,7 +100,64 @@ export function disksView(disks) {
 
 export function updatedLabel(takenAt, now) {
   const age = Math.max(0, Math.floor((now - takenAt) / 1000));
-  return age < FRESH_SECONDS ? "updated just now" : `updated ${age}s ago`;
+  if (age < FRESH_SECONDS) return "updated just now";
+  if (age < 60) return `updated ${age}s ago`;
+  return `updated ${Math.floor(age / 60)}m ago`;
+}
+
+// The footer's age label. takenAt is the last successful reading; a failed read leaves it old.
+export function freshnessLabel(takenAt, now) {
+  return takenAt == null ? "waiting for the first reading" : updatedLabel(takenAt, now);
+}
+
+// Background reloads of Caches and Trash run at most this often. Opening a section reloads at once.
+export const RELOAD_MS = 60 * 1000;
+
+// Decides one reload. Nothing reloads while a load is running, a plan is pending, or an action is
+// running (busy). A background reload also waits for a visible window and for RELOAD_MS since the
+// last load; a load that failed counts as a load, so a broken root is not retried every tick.
+export function reloadDue({ now, loadedAt, inFlight, busy, visible, opened = false }) {
+  if (inFlight || busy) return false;
+  if (opened) return true;
+  if (!visible) return false;
+  return loadedAt == null || now - loadedAt >= RELOAD_MS;
+}
+
+// After a reload, picked rows that no longer exist are dropped and the rest stay picked.
+export function keepSelection(selected, items) {
+  const keys = new Set(items.map((item) => item.path));
+  return selected.filter((key) => keys.has(key));
+}
+
+// cleanup.offer() lists each root it could not read. The panel shows every one; none is dropped.
+export function offerErrorLines(errors) {
+  return errors.map((e) => `Could not read ${tildePath(e.root)}: ${e.error}`);
+}
+
+// Gating for the buttons. The panel disables a control when its function returns false.
+export function cachesPreviewEnabled({ selectedCount, cleaning }) {
+  return selectedCount > 0 && !cleaning;
+}
+
+export function cleanEnabled({ plan, cleaning }) {
+  return Boolean(plan && plan.items.length > 0 && !cleaning);
+}
+
+export function trashPreviewEnabled({ trash, emptying }) {
+  return Boolean(trash && trash.itemCount > 0 && !emptying);
+}
+
+export function emptyTrashEnabled({ trashPlan, emptying }) {
+  return Boolean(trashPlan && trashPlan.items.length > 0 && !emptying);
+}
+
+// The plan limit is cleanup.js's own constant, passed in by the caller. limitMs must be a finite number.
+// Minutes round up, so the label never reads 0 before the plan has expired.
+export function planExpiry(createdAt, now, limitMs) {
+  if (!Number.isFinite(limitMs) || limitMs <= 0) throw new Error("plan limit must be a positive number");
+  const remaining = createdAt + limitMs - now;
+  if (remaining <= 0) return { expired: true, label: "Preview expired, press Preview again" };
+  return { expired: false, label: `Preview expires in ${Math.ceil(remaining / 60000)} min` };
 }
 
 // Categories come from where cleanup.js finds an item, with no new scan location. Dev is the npm
@@ -257,6 +314,48 @@ export function trashView(trash) {
     countLabel: itemsLabel(trash?.itemCount ?? 0),
     sizeLabel: formatBytes((trash?.sizeKb ?? 0) * KB),
   };
+}
+
+export function trashHeaderLabel(trash) {
+  const info = trashView(trash);
+  return `${info.countLabel} · ${info.sizeLabel}`;
+}
+
+const SECTION_KEYS = ["caches", "trash", "cachesHelp", "trashHelp"];
+
+// Both sections and both help boxes start closed. The object lives on the panel, so a refresh keeps it; it is never saved.
+export function initialSections() {
+  return { caches: false, trash: false, cachesHelp: false, trashHelp: false };
+}
+
+// macOS answers a protected folder with "Operation not permitted" (du). Node's own EPERM text is lowercase,
+// so the match ignores case.
+const PERMISSION_DENIED = /operation not permitted/i;
+
+export function permissionDenied(messages) {
+  return messages.some((message) => typeof message === "string" && PERMISSION_DENIED.test(message));
+}
+
+// The help box shown inside a section card when macOS blocks one of its folders. main.js draws it as written.
+export const FULL_DISK_ACCESS = {
+  title: "Some folders are blocked by macOS",
+  body: "macOS needs Full Disk Access for Herdr to read Trash and some caches.",
+  steps: [
+    "Open System Settings > Privacy & Security > Full Disk Access.",
+    "Turn on the app that runs Herdr (Herdr.app). If you launch Polaris from ~/Applications, turn on Polaris.app too.",
+    "Quit Herdr completely (Cmd+Q), then open it again.",
+    "Open the Machine panel: sizes load again when the panel starts.",
+  ],
+  note: "Removing Full Disk Access turns the blocked sizes off again.",
+};
+
+export function toggledSections(sections, key, open) {
+  if (!SECTION_KEYS.includes(key)) throw new Error(`unknown section: ${key}`);
+  return { ...sections, [key]: open === true };
+}
+
+export function isOpen(sections, key) {
+  return sections[key] === true;
 }
 
 // The bar's two segments: selected caches and the home Trash. The Trash only frees space once it is

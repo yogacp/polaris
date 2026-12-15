@@ -5,7 +5,9 @@ import {
   offerRows, toggleKey, selectionsFor, planView, trashPlanLine, selectableKeys, selectionState,
   categoryOf, categoryCounts, filterChips, activeFilter, filterItems, visibleItems, filterState,
   selectAllIn, selectedTotals, selectedLabel, largestKb, shareOf, cachesHeaderLabel, trashView, summaryView,
-  CACHE_PREVIEW_COUNT,
+  CACHE_PREVIEW_COUNT, trashHeaderLabel, initialSections, toggledSections, isOpen,
+  freshnessLabel, RELOAD_MS, reloadDue, keepSelection, offerErrorLines, cachesPreviewEnabled, cleanEnabled,
+  trashPreviewEnabled, emptyTrashEnabled, planExpiry, permissionDenied, FULL_DISK_ACCESS,
 } from "../../mods/polaris-machine-monitor-macOS/view.js";
 
 const GB = 1024 ** 3;
@@ -298,4 +300,163 @@ test("summaryView ignores an unknown-size item even when it is in the selection"
   const view = summaryView(sized, ["/h/Library/Caches/app2"], null);
   assert.equal(view.totalLabel, "0 B");
   assert.equal(view.cachesLabel, "Caches 0 B selected");
+});
+
+test("both disclosure sections start closed", () => {
+  const sections = initialSections();
+  assert.equal(isOpen(sections, "caches"), false);
+  assert.equal(isOpen(sections, "trash"), false);
+});
+
+test("toggling one section does not change the other", () => {
+  const opened = toggledSections(initialSections(), "caches", true);
+  assert.equal(isOpen(opened, "caches"), true);
+  assert.equal(isOpen(opened, "trash"), false);
+  const both = toggledSections(opened, "trash", true);
+  const closedCaches = toggledSections(both, "caches", false);
+  assert.equal(isOpen(closedCaches, "caches"), false);
+  assert.equal(isOpen(closedCaches, "trash"), true);
+});
+
+test("toggledSections returns a new object and leaves the old state unchanged", () => {
+  const before = initialSections();
+  const after = toggledSections(before, "trash", true);
+  assert.notEqual(after, before);
+  assert.equal(isOpen(before, "trash"), false);
+});
+
+test("toggledSections refuses an unknown section", () => {
+  assert.throws(() => toggledSections(initialSections(), "system", true), /unknown section/);
+});
+
+test("the open state survives a refresh that replaces the readings", () => {
+  let state = { sections: toggledSections(initialSections(), "caches", true), reading: { takenAt: 1 } };
+  state = { ...state, reading: { takenAt: 4000 } };
+  assert.equal(isOpen(state.sections, "caches"), true);
+  assert.equal(isOpen(state.sections, "trash"), false);
+});
+
+test("trashHeaderLabel reads count items and size, and reads an empty Trash as zero", () => {
+  assert.equal(trashHeaderLabel(null), "0 items · 0 B");
+  assert.equal(trashHeaderLabel({ itemCount: 3, sizeKb: 2 * 1024 * 1024 }), "3 items · 2 GB");
+});
+
+test("updatedLabel moves from seconds to minutes", () => {
+  assert.equal(updatedLabel(0, 59_000), "updated 59s ago");
+  assert.equal(updatedLabel(0, 60_000), "updated 1m ago");
+  assert.equal(updatedLabel(0, 125_000), "updated 2m ago");
+});
+
+test("freshnessLabel says waiting before the first successful reading", () => {
+  assert.equal(freshnessLabel(null, 5000), "waiting for the first reading");
+  assert.equal(freshnessLabel(1000, 1000), "updated just now");
+});
+
+test("reloadDue never runs while a load is in flight, a plan is pending or an action runs", () => {
+  assert.equal(reloadDue({ now: 0, loadedAt: null, inFlight: true, busy: false, visible: true }), false);
+  assert.equal(reloadDue({ now: 0, loadedAt: null, inFlight: false, busy: true, visible: true, opened: true }), false);
+  assert.equal(reloadDue({ now: 0, loadedAt: 0, inFlight: false, busy: true, visible: true }), false);
+});
+
+test("reloadDue runs a background reload at most once every RELOAD_MS", () => {
+  assert.equal(RELOAD_MS, 60_000);
+  assert.equal(reloadDue({ now: 1000, loadedAt: null, inFlight: false, busy: false, visible: true }), true);
+  assert.equal(reloadDue({ now: 59_999, loadedAt: 0, inFlight: false, busy: false, visible: true }), false);
+  assert.equal(reloadDue({ now: 60_000, loadedAt: 0, inFlight: false, busy: false, visible: true }), true);
+});
+
+test("reloadDue skips background reloads while the window is hidden", () => {
+  assert.equal(reloadDue({ now: 60_000, loadedAt: 0, inFlight: false, busy: false, visible: false }), false);
+});
+
+test("reloadDue reloads a section the moment it opens, even inside the 60-second window", () => {
+  assert.equal(reloadDue({ now: 5000, loadedAt: 0, inFlight: false, busy: false, visible: true, opened: true }), true);
+});
+
+test("keepSelection drops rows that disappeared and keeps the rest in order", () => {
+  const items = [{ path: "/a" }, { path: "/c" }];
+  assert.deepEqual(keepSelection(["/c", "/b", "/a"], items), ["/c", "/a"]);
+  assert.deepEqual(keepSelection([], items), []);
+});
+
+test("offerErrorLines lists every root that could not be read, with home shortened", () => {
+  const lines = offerErrorLines([
+    { root: "/Users/ann/Library/Caches", error: "EACCES: permission denied" },
+    { root: "/Users/ann/.npm/_cacache", error: "npm uses /x, not /y; not offered" },
+  ]);
+  assert.deepEqual(lines, [
+    "Could not read ~/Library/Caches: EACCES: permission denied",
+    "Could not read ~/.npm/_cacache: npm uses /x, not /y; not offered",
+  ]);
+  assert.deepEqual(offerErrorLines([]), []);
+});
+
+test("cachesPreviewEnabled needs a selection and no running action", () => {
+  assert.equal(cachesPreviewEnabled({ selectedCount: 0, cleaning: false }), false);
+  assert.equal(cachesPreviewEnabled({ selectedCount: 2, cleaning: true }), false);
+  assert.equal(cachesPreviewEnabled({ selectedCount: 2, cleaning: false }), true);
+});
+
+test("cleanEnabled needs a plan with items and no running clean", () => {
+  assert.equal(cleanEnabled({ plan: null, cleaning: false }), false);
+  assert.equal(cleanEnabled({ plan: { items: [] }, cleaning: false }), false);
+  assert.equal(cleanEnabled({ plan: { items: [{}] }, cleaning: true }), false);
+  assert.equal(cleanEnabled({ plan: { items: [{}] }, cleaning: false }), true);
+});
+
+test("trashPreviewEnabled is off when the Trash is missing, empty, or emptying", () => {
+  assert.equal(trashPreviewEnabled({ trash: null, emptying: false }), false);
+  assert.equal(trashPreviewEnabled({ trash: { itemCount: 0, sizeKb: 0 }, emptying: false }), false);
+  assert.equal(trashPreviewEnabled({ trash: { itemCount: 2, sizeKb: 5 }, emptying: true }), false);
+  assert.equal(trashPreviewEnabled({ trash: { itemCount: 2, sizeKb: 5 }, emptying: false }), true);
+});
+
+test("emptyTrashEnabled needs a Trash plan with items and no running empty", () => {
+  assert.equal(emptyTrashEnabled({ trashPlan: null, emptying: false }), false);
+  assert.equal(emptyTrashEnabled({ trashPlan: { items: [] }, emptying: false }), false);
+  assert.equal(emptyTrashEnabled({ trashPlan: { items: [{}] }, emptying: true }), false);
+  assert.equal(emptyTrashEnabled({ trashPlan: { items: [{}] }, emptying: false }), true);
+});
+
+test("planExpiry counts down in whole minutes, rounding up, and reads expired at the limit", () => {
+  const limit = 10 * 60 * 1000;
+  assert.equal(planExpiry(0, 0, limit).label, "Preview expires in 10 min");
+  assert.equal(planExpiry(0, 60_000, limit).label, "Preview expires in 9 min");
+  assert.equal(planExpiry(0, limit - 1, limit).label, "Preview expires in 1 min");
+  assert.equal(planExpiry(0, limit - 1, limit).expired, false);
+  assert.deepEqual(planExpiry(0, limit, limit), { expired: true, label: "Preview expired, press Preview again" });
+});
+
+test("planExpiry refuses a limit that is not a positive number", () => {
+  assert.throws(() => planExpiry(0, 0, undefined), /plan limit/);
+  assert.throws(() => planExpiry(0, 0, 0), /plan limit/);
+});
+
+test("permissionDenied is true when a message has du's Operation not permitted", () => {
+  assert.equal(permissionDenied(["du exited with 1: du: /Users/ann/Library/Caches/x: Operation not permitted"]), true);
+});
+
+test("permissionDenied is false when no message names a protected folder", () => {
+  assert.equal(permissionDenied(["Size unknown: EACCES: permission denied", "du output not understood"]), false);
+});
+
+test("permissionDenied is false for an empty list", () => {
+  assert.equal(permissionDenied([]), false);
+});
+
+test("permissionDenied ignores other text and missing messages, and matches Node's lowercase EPERM", () => {
+  assert.equal(permissionDenied(["Could not read ~/Library/Caches: EMFILE: too many open files", null, undefined, ""]), false);
+  assert.equal(permissionDenied(["EPERM: operation not permitted, lstat '/Users/ann/Library/Caches'"]), true);
+});
+
+test("FULL_DISK_ACCESS has the title, body, four steps in order, and the note", () => {
+  assert.equal(FULL_DISK_ACCESS.title, "Some folders are blocked by macOS");
+  assert.equal(FULL_DISK_ACCESS.body, "macOS needs Full Disk Access for Herdr to read Trash and some caches.");
+  assert.deepEqual(FULL_DISK_ACCESS.steps, [
+    "Open System Settings > Privacy & Security > Full Disk Access.",
+    "Turn on the app that runs Herdr (Herdr.app). If you launch Polaris from ~/Applications, turn on Polaris.app too.",
+    "Quit Herdr completely (Cmd+Q), then open it again.",
+    "Open the Machine panel: sizes load again when the panel starts.",
+  ]);
+  assert.equal(FULL_DISK_ACCESS.note, "Removing Full Disk Access turns the blocked sizes off again.");
 });

@@ -6,7 +6,7 @@
 // wires.
 
 import { View, div, svg, PathBuilder } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, Button, Scrollbar } from "gpui-base";
 import * as fsp from "fs/promises";
 import { exec, theme, home, settings, checking, window as hostWindow } from "herdr";
 import { sample } from "./readings.js";
@@ -15,13 +15,15 @@ import { createFsAdapter } from "./fs-adapter.js";
 import { donutPaths } from "./donut.js";
 import {
   memoryView, disksView, offerRows, toggleKey, selectableKeys, selectAllIn, selectionState, selectionsFor, planView,
-  resultSummary, updatedLabel, trashView, trashPlanLine, summaryView, selectedLabel, cachesHeaderLabel, categoryCounts,
+  resultSummary, freshnessLabel, trashView, trashPlanLine, summaryView, selectedLabel, cachesHeaderLabel, categoryCounts,
   activeFilter, filterChips, filterItems, visibleItems, filterState, largestKb, shareOf, CACHE_PREVIEW_COUNT,
+  trashHeaderLabel, initialSections, toggledSections, isOpen, reloadDue, keepSelection, offerErrorLines,
+  cachesPreviewEnabled, cleanEnabled, trashPreviewEnabled, emptyTrashEnabled, permissionDenied, FULL_DISK_ACCESS,
 } from "./view.js";
 
 const REFRESH_MS = 3000;
-const CACHE_LIST_MIN_HEIGHT = 120;
-const PLAN_BOX_MAX_HEIGHT = 180;
+const FRESHNESS_TICK_MS = 1000;
+const CACHE_LIST_HEIGHT = 240;
 const MOD = "mods/polaris-machine-monitor-macOS";
 const MACOS_ONLY = "Machine reads macOS tools (vm_stat, memory_pressure, df, Trash), so it runs only on macOS.";
 const TRASH_WARNING = "Emptying the Trash is permanent: the files cannot be recovered after this. Finder empties the Trash on every connected volume too, not only the home Trash, and the size shown covers only the home Trash. macOS may ask for Automation permission the first time.";
@@ -34,6 +36,24 @@ function onMacos() {
   return platform === undefined || platform === "macos";
 }
 
+// The footer's age label, a child view so its once-a-second redraw does not rebuild the panel.
+// The parent sets takenAt through set_props after each successful reading.
+class UpdatedLabel extends View {
+  init(props, cx) {
+    this.takenAt = props?.takenAt ?? null;
+    if (checking()) return;
+    cx.timer.every(FRESHNESS_TICK_MS, (cx) => cx.notify());
+  }
+
+  update(props) {
+    this.takenAt = props?.takenAt ?? null;
+  }
+
+  render() {
+    return div().text_color(theme().dim).child(freshnessLabel(this.takenAt, Date.now()));
+  }
+}
+
 export default class Machine extends View {
   init(_props, cx) {
     this.handles = {
@@ -44,14 +64,24 @@ export default class Machine extends View {
       "show-more": cx.focus_handle(),
       "trash-plan": cx.focus_handle(),
       "trash-empty": cx.focus_handle(),
+      "caches-toggle": cx.focus_handle(),
+      "trash-toggle": cx.focus_handle(),
+      "caches-help": cx.focus_handle(),
+      "trash-help": cx.focus_handle(),
+      "caches-help-close": cx.focus_handle(),
+      "trash-help-close": cx.focus_handle(),
     };
     for (const key of FILTER_KEYS) this.handles[`filter-${key}`] = cx.focus_handle();
+    this.sections = initialSections();
     this.planRequest = 0;
     this.reading = null;
     this.readError = "";
     this.sampling = false;
     this.offer = null;
     this.offerError = "";
+    this.offerErrors = [];
+    this.offerLoading = false;
+    this.offerLoadedAt = null;
     this.filter = "all";
     this.expanded = false;
     this.selected = [];
@@ -61,6 +91,8 @@ export default class Machine extends View {
     this.cleaning = false;
     this.trash = undefined;
     this.trashError = "";
+    this.trashLoading = false;
+    this.trashLoadedAt = null;
     this.trashPlan = null;
     this.trashPlanError = "";
     this.trashResult = null;
@@ -70,8 +102,12 @@ export default class Machine extends View {
       run: exec,
       fs: createFsAdapter({ run: exec, readdir: (path) => fsp.readdir(path) }),
     });
+    this.updated = cx.new(UpdatedLabel, { takenAt: null });
     if (checking()) return;
-    cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
+    cx.timer.every(REFRESH_MS, (cx) => {
+      this.refresh(cx);
+      this.reloadIfDue(cx);
+    });
     this.refresh(cx);
     this.loadOffer(cx);
     this.loadTrash(cx);
@@ -88,6 +124,7 @@ export default class Machine extends View {
       try {
         this.reading = await sample(exec);
         this.readError = "";
+        this.updated.set_props({ takenAt: this.reading.takenAt });
       } catch (e) {
         this.readError = e.message;
       }
@@ -96,19 +133,39 @@ export default class Machine extends View {
     });
   }
 
+  // Background reloads of Caches and Trash. Runs on the 3-second tick; the decision is reloadDue().
+  reloadIfDue(cx, { opened = null } = {}) {
+    if (!onMacos()) return;
+    const busy = Boolean(this.plan || this.trashPlan || this.cleaning || this.emptying);
+    const visible = hostWindow()?.visible !== false;
+    const now = Date.now();
+    if (reloadDue({ now, loadedAt: this.offerLoadedAt, inFlight: this.offerLoading, busy, visible, opened: opened === "caches" })) {
+      this.loadOffer(cx);
+    }
+    if (reloadDue({ now, loadedAt: this.trashLoadedAt, inFlight: this.trashLoading, busy, visible, opened: opened === "trash" })) {
+      this.loadTrash(cx);
+    }
+  }
+
   loadOffer(cx) {
     if (!onMacos()) {
       this.offerError = MACOS_ONLY;
       return;
     }
+    this.offerLoading = true;
     cx.spawn(async (cx) => {
       try {
-        this.offer = await this.cleanup.offer(home());
+        const offer = await this.cleanup.offer(home());
+        this.offer = offer;
+        this.offerErrors = offerErrorLines(offer.errors);
         this.offerError = "";
-        for (const row of offerRows(this.offer.items)) this.handles[`pick-${row.key}`] ??= cx.focus_handle();
+        this.selected = keepSelection(this.selected, offer.items);
+        for (const row of offerRows(offer.items)) this.handles[`pick-${row.key}`] ??= cx.focus_handle();
       } catch (e) {
         this.offerError = e.message;
       }
+      this.offerLoading = false;
+      this.offerLoadedAt = Date.now();
       cx.notify();
     });
   }
@@ -118,6 +175,7 @@ export default class Machine extends View {
       this.trashError = MACOS_ONLY;
       return;
     }
+    this.trashLoading = true;
     cx.spawn(async (cx) => {
       try {
         this.trash = await this.cleanup.offerTrash(home());
@@ -125,6 +183,8 @@ export default class Machine extends View {
       } catch (e) {
         this.trashError = e.message;
       }
+      this.trashLoading = false;
+      this.trashLoadedAt = Date.now();
       cx.notify();
     });
   }
@@ -152,6 +212,20 @@ export default class Machine extends View {
 
   toggleExpanded(cx) {
     this.expanded = !this.expanded;
+    cx.notify();
+  }
+
+  // Changes the disclosure state and reloads that section when it opens. It runs no clean action:
+  // Preview and the clean actions still need their own press.
+  setSection(key, open, cx) {
+    this.sections = toggledSections(this.sections, key, open);
+    if (open) this.reloadIfDue(cx, { opened: key });
+    cx.notify();
+  }
+
+  // Opens or closes a help box. It runs no action and reloads nothing.
+  toggleHelp(key, cx) {
+    this.sections = toggledSections(this.sections, key, !isOpen(this.sections, key));
     cx.notify();
   }
 
@@ -242,7 +316,6 @@ export default class Machine extends View {
     const family = settings().font_family;
     const mono = typeof family === "string" && family ? family : "monospace";
     const handle = (id) => this.handles[id];
-    const now = Date.now();
 
     // variant: outline (default), primary (the one main action), destructive, or link (text only).
     const button = (id, label, onClick, disabled, variant = "outline") => {
@@ -273,9 +346,7 @@ export default class Machine extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(`${label} ${count}`);
 
-    const card = (icon, title, right, body, grow = false) => v_flex().gap(9).p(12).rounded(10).border_1().border_color(t.border).bg(t.raised)
-      .when(grow, (el) => el.flex_1().min_h(0).overflow_hidden())
-      .when(!grow, (el) => el.flex_none())
+    const card = (icon, title, right, body) => v_flex().flex_none().gap(10).p(12).rounded(10).border_1().border_color(t.border).bg(t.raised)
       .child(h_flex().flex_none().items_center().gap(8).children([
         icon,
         div().font_semibold().child(title),
@@ -283,6 +354,57 @@ export default class Machine extends View {
         right,
       ]))
       .children(body.filter(Boolean));
+
+    // A card whose header is a disclosure button. The open state lives in this.sections, so the
+    // 3-second refresh keeps it. The closed body is not built at all. When macOS blocked a folder
+    // (denied), a ? button sits beside the header and opens the Full Disk Access box inside the card.
+    const disclosure = (key, icon, title, summary, body, denied) => {
+      const open = isOpen(this.sections, key);
+      const helpKey = `${key}Help`;
+      const helpOpen = isOpen(this.sections, helpKey);
+      const header = Button.new(`${key}-toggle`)
+        .track_focus(handle(`${key}-toggle`)).tab_stop(true)
+        .accessibility_label(`${title}, ${summary}, ${open ? "expanded" : "collapsed"}`)
+        .flex_1().min_w(0).flex().items_center().gap(8).px(2).py(2).rounded(6).cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.setSection(key, !open, cx))
+        .children([
+          icon,
+          div().font_semibold().child(title),
+          div().flex_1(),
+          div().text_size(12).text_color(t.muted).child(summary),
+          div().flex_none().w(12).text_color(t.muted).child(open ? "▾" : "▸"),
+        ]);
+      const helpButton = denied && h_flex().id(`${key}-help`).size(20).flex_none().items_center().justify_center().rounded(10)
+        .border_1().border_color(helpOpen ? t.accent : t.border).bg(helpOpen ? t.hover : t.background)
+        .text_size(11).font_semibold().text_color(t.accent)
+        .cursor_pointer().hover((s) => s.bg(t.hover))
+        .role("button").accessibility_label(`Help: Full Disk Access`).tab_stop(true).track_focus(handle(`${key}-help`))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_key_down((e, cx) => { if (press(e)) this.toggleHelp(helpKey, cx); })
+        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleHelp(helpKey, cx); })
+        .child("?");
+      const closeHelp = (cx) => {
+        this.toggleHelp(helpKey, cx);
+        this.handles[`${key}-help`].focus();
+      };
+      const helpBox = denied && helpOpen && v_flex().flex_none().gap(8).p(10).rounded(8).border_1().border_color(t.border).bg(t.background).children([
+        h_flex().items_center().gap(8).children([
+          div().flex_1().min_w(0).font_semibold().child(FULL_DISK_ACCESS.title),
+          button(`${key}-help-close`, "Close", closeHelp, false, "link"),
+        ]),
+        note(FULL_DISK_ACCESS.body, t.muted),
+        v_flex().flex_none().gap(4).children(FULL_DISK_ACCESS.steps.map((step, i) => h_flex().items_start().gap(7).text_size(11.5)
+          .children([
+            div().flex_none().font_family(mono).text_color(t.muted).child(`${i + 1}.`),
+            div().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(step),
+          ]))),
+        note(FULL_DISK_ACCESS.note, t.muted),
+      ]);
+      return v_flex().flex_none().gap(10).p(12).rounded(10).border_1().border_color(t.border).bg(t.raised)
+        .child(h_flex().flex_none().items_center().gap(6).children([header, helpButton].filter(Boolean)))
+        .children([helpBox, ...(open ? body : [])].filter(Boolean));
+    };
 
     const note = (text, color = t.dim) => div().text_size(11.5).whitespace_normal().text_color(color).child(text);
 
@@ -360,7 +482,7 @@ export default class Machine extends View {
     const viewSelectable = selectableKeys(inView);
     const summary = summaryView(offerItems, this.selected, this.trash ?? null);
 
-    const summaryCard = v_flex().flex_none().gap(9).p(12).rounded(10).border_1().border_color(t.border).bg(t.raised).children([
+    const summaryCard = v_flex().flex_none().gap(10).p(12).rounded(10).border_1().border_color(t.border).bg(t.raised).children([
       h_flex().items_center().gap(8).children([
         div().font_family(mono).font_semibold().text_size(20).child(summary.totalLabel),
         div().text_size(11.5).text_color(t.muted).child(summary.caption),
@@ -411,11 +533,12 @@ export default class Machine extends View {
     };
 
     const plan = this.plan ? planView(this.plan) : null;
-    const cleanable = Boolean(plan && plan.count > 0 && !this.cleaning);
+    const cleanable = cleanEnabled({ plan: this.plan, cleaning: this.cleaning });
+    const previewable = cachesPreviewEnabled({ selectedCount: this.selected.length, cleaning: this.cleaning });
     const planBlock = () => {
       if (this.planError) return note(this.planError, t.ansi1);
       if (!plan) return null;
-      return v_flex().flex_none().max_h(PLAN_BOX_MAX_HEIGHT).overflow_y_scrollbar().gap(4).p(8).rounded(8).bg(t.background).border_1().border_color(t.border).children([
+      return v_flex().flex_none().gap(4).p(8).rounded(8).bg(t.background).border_1().border_color(t.border).children([
         div().font_semibold().text_size(12).child(`Preview: ${plan.count} item${plan.count === 1 ? "" : "s"}, ${plan.totalLabel}`),
         ...plan.lines.map((l) => h_flex().id(`plan-${l.key}`).gap(8).text_size(11.5).children([
           div().flex_1().min_w(0).truncate().text_color(t.muted).child(l.title),
@@ -428,7 +551,7 @@ export default class Machine extends View {
     };
     const resultBlock = () => {
       if (!this.results) return null;
-      return v_flex().flex_none().max_h(PLAN_BOX_MAX_HEIGHT).overflow_y_scrollbar().gap(3).children([
+      return v_flex().flex_none().gap(3).children([
         div().font_semibold().text_size(12).child(resultSummary(this.results)),
         ...this.results.map((r, i) => h_flex().id(`result-${i}`).gap(7).text_size(11.5).items_center().children([
           div().flex_none().text_color(r.ok ? t.done : t.ansi1).child(r.ok ? "Done" : "Failed"),
@@ -451,29 +574,39 @@ export default class Machine extends View {
       this.expanded ? "Show fewer" : `Show ${hiddenCount} more`, (cx) => this.toggleExpanded(cx), false);
     const footerRow = h_flex().flex_none().items_center().gap(8).children([
       div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(selectedLabel(offerItems, this.selected)),
-      button("plan", "Preview", (cx) => this.makePlan(cx), this.selected.length === 0 || this.cleaning),
+      button("plan", "Preview", (cx) => this.makePlan(cx), !previewable),
       button("clean", this.cleaning ? "Cleaning…" : "Clean up", (cx) => this.clean(cx), !cleanable, "primary"),
     ]);
     const stackIcon = v_flex().size(14).flex_none().justify_between().children([0, 1, 2].map(() => div().w(14).h(3).rounded(1).bg(t.accent)));
-    const cleanupCard = card(stackIcon, "Caches", div().text_size(12).text_color(t.muted)
-      .child(hasRows ? cachesHeaderLabel(offerItems) : ""), [
+    const cachesSummary = this.offer ? cachesHeaderLabel(offerItems) : "";
+    const cachesDenied = permissionDenied([
+      ...(this.offer?.errors ?? []).map((e) => e.error),
+      ...offerItems.map((item) => item.error),
+      this.offerError,
+    ]);
+    const cleanupCard = disclosure("caches", stackIcon, "Caches", cachesSummary, [
       this.offerError && note(this.offerError, t.ansi1),
+      ...this.offerErrors.map((line) => note(line, t.ansi1)),
       this.offer === null && !this.offerError && note("Looking for caches…"),
       this.offer && !hasRows && note("No caches found to clean."),
       hasRows && chipRow,
-      hasRows && v_flex().id("cache-list").flex_1().min_h(CACHE_LIST_MIN_HEIGHT).overflow_y_scrollbar()
-        .gap(2).children(rows.map(pickRow)),
+      // The documented pattern for a list that scrolls alone (gpui-kit.d.ts, Scrollbar): a box with a
+      // fixed height, the scroll area inside it, and a bar paired by id. overflow_y_scrollbar() would
+      // wrap the list and keep its size off this box.
+      hasRows && v_flex().relative().flex_none().h(CACHE_LIST_HEIGHT)
+        .child(v_flex().id("cache-list").size_full().overflow_y_scroll().pr(8).gap(2).children(rows.map(pickRow)))
+        .child(Scrollbar.vertical("cache-list").absolute().inset_0()),
       hasRows && showMore,
       hasRows && footerRow,
       planBlock(),
       resultBlock(),
-    ], true);
+    ], cachesDenied);
 
     // Trash
 
     const trashInfo = trashView(this.trash ?? null);
-    const trashHasItems = Boolean(this.trash && this.trash.itemCount > 0);
-    const trashEmptyable = Boolean(this.trashPlan && this.trashPlan.items.length > 0 && !this.emptying);
+    const trashPreviewable = trashPreviewEnabled({ trash: this.trash ?? null, emptying: this.emptying });
+    const trashEmptyable = emptyTrashEnabled({ trashPlan: this.trashPlan, emptying: this.emptying });
     const trashPlanBlock = () => {
       if (this.trashPlanError) return note(this.trashPlanError, t.ansi1);
       if (!this.trashPlan) return null;
@@ -500,22 +633,23 @@ export default class Machine extends View {
       div().p(9).rounded(8).border_1().border_color(t.border).bg(t.background).text_size(11.5).text_color(t.muted)
         .whitespace_normal().child("Moving items to the Trash doesn't free space until you empty it."),
       h_flex().flex_none().gap(8).items_center().children([
-        button("trash-plan", "Preview", (cx) => this.planTrash(cx), !trashHasItems || this.emptying),
+        button("trash-plan", "Preview", (cx) => this.planTrash(cx), !trashPreviewable),
         button("trash-empty", this.emptying ? "Emptying…" : "Empty Trash…", (cx) => this.emptyTrash(cx),
           !trashEmptyable, "destructive"),
       ]),
       trashPlanBlock(),
       trashResultLine(),
     ];
-    const trashCard = card(svg(`${MOD}/trash.svg`).size(14).flex_none().text_color(t.accent), "Trash",
-      div().text_size(12).text_color(t.muted).child(this.trash === undefined ? "" : trashInfo.countLabel), trashBody);
+    const trashSummary = this.trash === undefined ? "" : trashHeaderLabel(this.trash);
+    const trashCard = disclosure("trash", svg(`${MOD}/trash.svg`).size(14).flex_none().text_color(t.accent), "Trash", trashSummary, trashBody,
+      permissionDenied([this.trashError]));
 
-    const footer = h_flex().flex_none().items_center().justify_between().text_size(10.5).text_color(t.dim).children([
-      div().font_family(mono).child("vm_stat · df · memory_pressure"),
-      div().child(this.reading ? updatedLabel(this.reading.takenAt, now) : "waiting for the first reading"),
-    ]);
+    const footer = h_flex().flex_none().items_center().justify_between().text_size(10.5).text_color(t.dim)
+      .child(div().font_family(mono).child("vm_stat · df · memory_pressure"))
+      .child(this.updated);
 
-    return v_flex().size_full().min_h(0).overflow_hidden().p(12).gap(10).text_size(12.5).text_color(t.foreground)
+    // The root is the one scroll area: when the panel is shorter than its content, the whole panel scrolls.
+    return v_flex().id("machine-panel").size_full().min_h(0).overflow_y_scrollbar().p(12).gap(12).text_size(12.5).text_color(t.foreground)
       .child(h_flex().flex_none().items_center().gap(8).children([
         svg(`${MOD}/icon.svg`).size(16).flex_none().text_color(t.accent),
         div().font_semibold().text_size(14).child("Machine"),
