@@ -206,6 +206,13 @@
                       "content": {
                         "mod": "polaris-explorer"
                       }
+                    },
+                    {
+                      "id": "machine",
+                      "type": "block",
+                      "content": {
+                        "mod": "polaris-machine-monitor-macOS"
+                      }
                     }
                   ],
                   "active": "files"
