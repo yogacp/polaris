@@ -7,6 +7,7 @@ export const PANELS = [
   { id: "preview", label: "Preview", icon: "mods/polaris-preview/icon.svg" },
   { id: "obsidian", label: "Vault", icon: "mods/polaris-obsidian-vault/icon.svg" },
   { id: "explorer", label: "Explorer", icon: "mods/polaris-explorer/icon.svg" },
+  { id: "machine", label: "Machine", icon: "mods/polaris-machine-monitor-macOS/icon.svg" },
 ];
 
 export const DEFAULT_ENABLED = ["files", "changes"];
