@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   formatBytes, gbLabel, memoryView, memoryStack, pressureView, levelTone, chartGuides, disksView, isLowSpace, updatedLabel,
   offerRows, toggleKey, selectionsFor, planView, trashPlanLine, selectableKeys, selectionState,
@@ -8,6 +9,7 @@ import {
   CACHE_PREVIEW_COUNT, initialSections, toggledSections, isOpen,
   freshnessLabel, RELOAD_MS, reloadDue, keepSelection, offerErrorLines, cachesPreviewEnabled, cleanEnabled,
   trashPreviewEnabled, emptyTrashEnabled, planExpiry, permissionDenied, FULL_DISK_ACCESS,
+  actionButton, resultsBox, withoutResults, RESULT_ROWS, RESULT_ROW_HEIGHT, RESULT_GAP, resultsListHeight,
   HISTORY_WINDOW_MS, HISTORY_SLOTS, pushHistory, chartSlots, historyPoint, clampPercent, pointY, chartX, dotTop,
   chartPoint, chartSegments, latestChartPoint, areaOutline, CHART_HEIGHT, CHART_TOP,
 } from "../../mods/polaris-machine-monitor-macOS/view.js";
@@ -561,6 +563,41 @@ test("emptyTrashEnabled needs a Trash plan with items and no running empty", () 
   assert.equal(emptyTrashEnabled({ trashPlan: { items: [{}] }, emptying: false }), true);
 });
 
+test("a running Preview turns off its partner Clean up, and a running Trash plan turns off Empty Trash", () => {
+  const plan = { items: [{}] };
+  assert.equal(cleanEnabled({ plan, cleaning: false, planning: true }), false);
+  assert.equal(cachesPreviewEnabled({ selectedCount: 2, cleaning: false, planning: true }), false);
+  assert.equal(emptyTrashEnabled({ trashPlan: plan, emptying: false, trashPlanning: true }), false);
+  assert.equal(trashPreviewEnabled({ trash: { itemCount: 2, sizeKb: 5 }, emptying: false, trashPlanning: true }), false);
+});
+
+test("actionButton shows the busy label and spinner only while busy, and is off while busy", () => {
+  const preview = { idleLabel: "Preview", busyLabel: "Previewing…" };
+  assert.deepEqual(actionButton({ busy: true, enabled: true, ...preview }), { label: "Previewing…", spinning: true, disabled: true });
+  assert.deepEqual(actionButton({ busy: false, enabled: true, ...preview }), { label: "Preview", spinning: false, disabled: false });
+  assert.deepEqual(actionButton({ busy: false, enabled: false, ...preview }), { label: "Preview", spinning: false, disabled: true });
+  assert.equal(actionButton({ busy: false, enabled: true, idleLabel: "Empty Trash…", busyLabel: "Emptying…" }).spinning, false);
+});
+
+test("resultsBox shows up to RESULT_ROWS rows and scrolls only past them", () => {
+  assert.equal(RESULT_ROWS, 10);
+  assert.deepEqual(resultsBox(0), { rows: 0, scroll: false });
+  assert.deepEqual(resultsBox(10), { rows: 10, scroll: false });
+  assert.deepEqual(resultsBox(11), { rows: 10, scroll: true });
+  assert.deepEqual(resultsBox(133), { rows: 10, scroll: true });
+});
+
+test("the results scroll area fits exactly RESULT_ROWS rows, so ten rows need no scroll", () => {
+  assert.equal(resultsListHeight(), 10 * RESULT_ROW_HEIGHT + 9 * RESULT_GAP);
+  assert.equal(resultsListHeight(), 218);
+});
+
+test("withoutResults clears only the result: Done and a new Preview keep the selection and plan", () => {
+  const state = { selected: ["/a", "/b"], plan: { items: [{}] }, planError: "", results: [{ ok: true, path: "/a" }] };
+  assert.deepEqual(withoutResults(state), { selected: ["/a", "/b"], plan: { items: [{}] }, planError: "", results: null });
+  assert.equal(withoutResults({ ...state, results: null }).results, null);
+});
+
 test("planExpiry counts down in whole minutes, rounding up, and reads expired at the limit", () => {
   const limit = 10 * 60 * 1000;
   assert.equal(planExpiry(0, 0, limit).label, "Preview expires in 10 min");
@@ -573,6 +610,18 @@ test("planExpiry counts down in whole minutes, rounding up, and reads expired at
 test("planExpiry refuses a limit that is not a positive number", () => {
   assert.throws(() => planExpiry(0, 0, undefined), /plan limit/);
   assert.throws(() => planExpiry(0, 0, 0), /plan limit/);
+});
+
+test("main.js reads the limit from cleanup.js and never copies the number", async () => {
+  const source = await readFile(new URL("../../mods/polaris-machine-monitor-macOS/main.js", import.meta.url), "utf8");
+  assert.match(source, /PLAN_LIMIT_MS = cleanupModule\.MAX_PLAN_AGE_MS/);
+  assert.match(source, /PLAN_LIMIT_MS \? planExpiry\(this\.plan\.createdAt, Date\.now\(\), PLAN_LIMIT_MS\) : null/);
+  assert.doesNotMatch(source, /600000|10 \* 60 \* 1000/);
+});
+
+test("main.js passes home to createFsAdapter, the same value it passes to createCleanup", async () => {
+  const source = await readFile(new URL("../../mods/polaris-machine-monitor-macOS/main.js", import.meta.url), "utf8");
+  assert.match(source, /createFsAdapter\(\{ run: exec, readdir: \(path\) => fsp\.readdir\(path\), home: home\(\) \}\)/);
 });
 
 test("permissionDenied is true when a message has du's Operation not permitted", () => {

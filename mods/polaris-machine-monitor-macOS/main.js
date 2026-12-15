@@ -9,21 +9,27 @@ import { v_flex, h_flex, Button, Scrollbar } from "gpui-base";
 import * as fsp from "fs/promises";
 import { exec, theme, home, settings, checking, window as hostWindow } from "herdr";
 import { sample } from "./readings.js";
+import * as cleanupModule from "./cleanup.js";
 import { createCleanup } from "./cleanup.js";
 import { createFsAdapter } from "./fs-adapter.js";
 import {
   memoryView, disksView, offerRows, toggleKey, selectableKeys, selectAllIn, selectionState, selectionsFor, planView,
-  resultSummary, freshnessLabel, trashView, trashPlanLine, summaryView, selectedLabel, cleanupSummaryLabel, categoryCounts,
+  planExpiry, resultSummary, freshnessLabel, trashView, trashPlanLine, summaryView, selectedLabel, cleanupSummaryLabel, categoryCounts,
   activeFilter, filterChips, filterItems, visibleItems, filterState, largestKb, shareOf, CACHE_PREVIEW_COUNT,
   initialSections, toggledSections, isOpen, reloadDue, keepSelection, offerErrorLines,
   cachesPreviewEnabled, cleanEnabled, trashPreviewEnabled, emptyTrashEnabled, permissionDenied, FULL_DISK_ACCESS,
   historyPoint, pushHistory, chartSlots, chartGuides, chartSegments, latestChartPoint, areaOutline, pointY, dotTop,
-  CHART_HEIGHT, DOT_SIZE,
+  CHART_HEIGHT, DOT_SIZE, actionButton, resultsBox, withoutResults, RESULT_ROW_HEIGHT, RESULT_GAP,
+  resultsListHeight,
 } from "./view.js";
 
 const REFRESH_MS = 3000;
 const FRESHNESS_TICK_MS = 1000;
 const CACHE_LIST_HEIGHT = 240;
+const SPIN_MS = 900;
+// cleanup.js does not export its plan limit yet. Until it does, the expiry line stays hidden: the number
+// is never copied here.
+const PLAN_LIMIT_MS = cleanupModule.MAX_PLAN_AGE_MS;
 const GUIDE_LABEL_LIFT = 13;
 const AREA_OPACITY = 0.18;
 const MOD = "mods/polaris-machine-monitor-macOS";
@@ -66,6 +72,8 @@ export default class Machine extends View {
       "show-more": cx.focus_handle(),
       "trash-plan": cx.focus_handle(),
       "trash-empty": cx.focus_handle(),
+      "results-done": cx.focus_handle(),
+      "trash-results-done": cx.focus_handle(),
       "cleanup-toggle": cx.focus_handle(),
       "cleanup-help": cx.focus_handle(),
       "cleanup-help-close": cx.focus_handle(),
@@ -88,6 +96,7 @@ export default class Machine extends View {
     this.plan = null;
     this.planError = "";
     this.results = null;
+    this.planning = false;
     this.cleaning = false;
     this.trash = undefined;
     this.trashError = "";
@@ -95,12 +104,13 @@ export default class Machine extends View {
     this.trashLoadedAt = null;
     this.trashPlan = null;
     this.trashPlanError = "";
+    this.trashPlanning = false;
     this.trashResult = null;
     this.emptying = false;
     this.cleanup = createCleanup({
       home: home(),
       run: exec,
-      fs: createFsAdapter({ run: exec, readdir: (path) => fsp.readdir(path) }),
+      fs: createFsAdapter({ run: exec, readdir: (path) => fsp.readdir(path), home: home() }),
     });
     this.updated = cx.new(UpdatedLabel, { takenAt: null });
     if (checking()) return;
@@ -137,7 +147,7 @@ export default class Machine extends View {
   // Background reloads of Caches and Trash. Runs on the 3-second tick; the decision is reloadDue().
   reloadIfDue(cx, { opened = false } = {}) {
     if (!onMacos()) return;
-    const busy = Boolean(this.plan || this.trashPlan || this.cleaning || this.emptying);
+    const busy = Boolean(this.plan || this.trashPlan || this.planning || this.trashPlanning || this.cleaning || this.emptying);
     const visible = hostWindow()?.visible !== false;
     const now = Date.now();
     if (reloadDue({ now, loadedAt: this.offerLoadedAt, inFlight: this.offerLoading, busy, visible, opened })) {
@@ -238,10 +248,15 @@ export default class Machine extends View {
     this.setSelection([], cx);
   }
 
+  // Preview plans the picked caches. Its result box and the busy flag are set here and cleared in
+  // finally, so a throw never leaves the spinner running.
   makePlan(cx) {
+    if (this.planning) return;
     const selections = selectionsFor(this.selected, this.offer?.items ?? []);
     const request = ++this.planRequest;
-    this.results = null;
+    Object.assign(this, withoutResults(this));
+    this.planning = true;
+    cx.notify();
     cx.spawn(async (cx) => {
       try {
         const plan = await this.cleanup.plan(home(), selections);
@@ -254,14 +269,22 @@ export default class Machine extends View {
           this.plan = null;
           this.planError = e.message;
         }
+      } finally {
+        this.planning = false;
+        cx.notify();
       }
-      cx.notify();
     });
+  }
+
+  // Done clears the Caches result box only. The selection, the plan and the lists stay as they are.
+  clearResults(cx) {
+    Object.assign(this, withoutResults(this));
+    cx.notify();
   }
 
   clean(cx) {
     const plan = this.plan;
-    if (!plan || plan.items.length === 0 || this.cleaning) return;
+    if (!plan || plan.items.length === 0 || this.cleaning || this.planning) return;
     this.cleaning = true;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -269,18 +292,22 @@ export default class Machine extends View {
         this.results = await this.cleanup.execute(plan, plan.token);
       } catch (e) {
         this.results = [{ path: "", ok: false, error: e.message }];
+      } finally {
+        this.cleaning = false;
+        this.plan = null;
+        this.selected = [];
+        this.loadOffer(cx);
+        this.loadTrash(cx);
+        cx.notify();
       }
-      this.cleaning = false;
-      this.plan = null;
-      this.selected = [];
-      this.loadOffer(cx);
-      this.loadTrash(cx);
-      cx.notify();
     });
   }
 
   planTrash(cx) {
+    if (this.trashPlanning) return;
     this.trashResult = null;
+    this.trashPlanning = true;
+    cx.notify();
     cx.spawn(async (cx) => {
       try {
         this.trashPlan = await this.cleanup.planTrash(home());
@@ -288,14 +315,21 @@ export default class Machine extends View {
       } catch (e) {
         this.trashPlan = null;
         this.trashPlanError = e.message;
+      } finally {
+        this.trashPlanning = false;
+        cx.notify();
       }
-      cx.notify();
     });
+  }
+
+  clearTrashResult(cx) {
+    this.trashResult = null;
+    cx.notify();
   }
 
   emptyTrash(cx) {
     const plan = this.trashPlan;
-    if (!plan || this.emptying) return;
+    if (!plan || this.emptying || this.trashPlanning) return;
     this.emptying = true;
     this.trashResult = null;
     cx.notify();
@@ -304,11 +338,12 @@ export default class Machine extends View {
         this.trashResult = await this.cleanup.executeTrash(plan, plan.token);
       } catch (e) {
         this.trashResult = { ok: false, error: e.message };
+      } finally {
+        this.emptying = false;
+        this.trashPlan = null;
+        this.loadTrash(cx);
+        cx.notify();
       }
-      this.emptying = false;
-      this.trashPlan = null;
-      this.loadTrash(cx);
-      cx.notify();
     });
   }
 
@@ -319,12 +354,13 @@ export default class Machine extends View {
     const handle = (id) => this.handles[id];
 
     // variant: outline (default), primary (the one main action), destructive, or link (text only).
-    const button = (id, label, onClick, disabled, variant = "outline") => {
+    // spinning adds a turning icon before the label; the label already says what runs, so no colour is needed.
+    const button = (id, label, onClick, disabled, variant = "outline", spinning = false) => {
       const link = variant === "link";
       const primary = variant === "primary" && !disabled;
       const fg = disabled ? t.dim : primary ? t.accent_foreground : variant === "destructive" ? t.ansi1 : t.accent;
       const edge = disabled ? t.border : variant === "destructive" ? t.ansi1 : t.accent;
-      return h_flex().id(id).h(link ? 22 : 24).px(link ? 4 : 10).flex_none().items_center().rounded(6).border_1()
+      return h_flex().id(id).h(link ? 22 : 24).px(link ? 4 : 10).flex_none().items_center().gap(6).rounded(6).border_1()
         .border_color(link ? t.background : edge).bg(primary ? t.accent : t.background)
         .text_size(12).text_color(fg)
         .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(primary ? t.accent : t.hover)))
@@ -332,6 +368,7 @@ export default class Machine extends View {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_key_down((e, cx) => { if (!disabled && press(e)) onClick(cx); })
         .on_click((_e, cx) => { cx.stop_propagation(); if (!disabled) onClick(cx); })
+        .when(spinning, (el) => el.child(svg(`${MOD}/spinner.svg`).size(12).flex_none().text_color(fg).spin(SPIN_MS)))
         .child(label);
     };
 
@@ -560,13 +597,17 @@ export default class Machine extends View {
     };
 
     const plan = this.plan ? planView(this.plan) : null;
-    const cleanable = cleanEnabled({ plan: this.plan, cleaning: this.cleaning });
-    const previewable = cachesPreviewEnabled({ selectedCount: this.selected.length, cleaning: this.cleaning });
+    const cleanable = cleanEnabled({ plan: this.plan, cleaning: this.cleaning, planning: this.planning });
+    const previewable = cachesPreviewEnabled({ selectedCount: this.selected.length, cleaning: this.cleaning, planning: this.planning });
+    const previewAction = actionButton({ busy: this.planning, enabled: previewable, idleLabel: "Preview", busyLabel: "Previewing…" });
+    const cleanAction = actionButton({ busy: this.cleaning, enabled: cleanable, idleLabel: "Clean up", busyLabel: "Cleaning…" });
     const planBlock = () => {
       if (this.planError) return note(this.planError, t.ansi1);
       if (!plan) return null;
+      const expiry = PLAN_LIMIT_MS ? planExpiry(this.plan.createdAt, Date.now(), PLAN_LIMIT_MS) : null;
       return v_flex().flex_none().gap(4).p(8).rounded(8).bg(t.background).border_1().border_color(t.border).children([
         div().font_semibold().text_size(12).child(`Preview: ${plan.count} item${plan.count === 1 ? "" : "s"}, ${plan.totalLabel}`),
+        expiry && note(expiry.label, expiry.expired ? t.ansi1 : t.muted),
         ...plan.lines.map((l) => h_flex().id(`plan-${l.key}`).gap(8).text_size(11.5).children([
           div().flex_1().min_w(0).truncate().text_color(t.muted).child(l.title),
           div().flex_none().font_family(mono).child(l.sizeLabel),
@@ -576,16 +617,32 @@ export default class Machine extends View {
         plan.count > 0 && note("Clean up moves these folders to the Trash. npm cache is cleared with npm.", t.muted),
       ].filter(Boolean));
     };
+    // The results box: a header with the summary and Done, then the rows. Past RESULT_ROWS rows the list
+    // keeps a fixed height and scrolls inside the box, so the footer below stays where it is.
+    const resultsCard = (heading, doneId, onDone, rows, count) => {
+      const { scroll } = resultsBox(count);
+      const list = v_flex().gap(RESULT_GAP).children(rows);
+      return v_flex().flex_none().gap(8).p(10).rounded(8).border_1().border_color(t.border).bg(t.background).children([
+        h_flex().flex_none().items_center().gap(8).children([
+          div().flex_1().min_w(0).font_semibold().text_size(12).child(heading),
+          button(doneId, "Done", onDone, false),
+        ]),
+        scroll
+          ? v_flex().relative().flex_none().h(resultsListHeight())
+            .child(v_flex().id(`${doneId}-scroll`).size_full().overflow_y_scroll().pr(8).child(list))
+            .child(Scrollbar.vertical(`${doneId}-scroll`).absolute().inset_0())
+          : list,
+      ]);
+    };
+    const resultRow = (r, id) => h_flex().id(id).min_h(RESULT_ROW_HEIGHT).gap(7).text_size(11.5).items_center().children([
+      div().flex_none().text_color(r.ok ? t.done : t.ansi1).child(r.ok ? "Done" : "Failed"),
+      div().flex_1().min_w(0).whitespace_normal().text_color(t.muted)
+        .child(r.ok ? (r.path || "") : r.error),
+    ]);
     const resultBlock = () => {
       if (!this.results) return null;
-      return v_flex().flex_none().gap(3).children([
-        div().font_semibold().text_size(12).child(resultSummary(this.results)),
-        ...this.results.map((r, i) => h_flex().id(`result-${i}`).gap(7).text_size(11.5).items_center().children([
-          div().flex_none().text_color(r.ok ? t.done : t.ansi1).child(r.ok ? "Done" : "Failed"),
-          div().flex_1().min_w(0).whitespace_normal().text_color(t.muted)
-            .child(r.ok ? (r.path || "") : r.error),
-        ])),
-      ]);
+      return resultsCard(resultSummary(this.results), "results-done", (cx) => this.clearResults(cx),
+        this.results.map((r, i) => resultRow(r, `result-${i}`)), this.results.length);
     };
 
     const chipRow = h_flex().flex_none().items_center().gap(6).children([
@@ -601,15 +658,17 @@ export default class Machine extends View {
       this.expanded ? "Show fewer" : `Show ${hiddenCount} more`, (cx) => this.toggleExpanded(cx), false);
     const footerRow = h_flex().flex_none().items_center().gap(8).children([
       div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(selectedLabel(offerItems, this.selected)),
-      button("plan", "Preview", (cx) => this.makePlan(cx), !previewable),
-      button("clean", this.cleaning ? "Cleaning…" : "Clean up", (cx) => this.clean(cx), !cleanable, "primary"),
+      button("plan", previewAction.label, (cx) => this.makePlan(cx), previewAction.disabled, "outline", previewAction.spinning),
+      button("clean", cleanAction.label, (cx) => this.clean(cx), cleanAction.disabled, "primary", cleanAction.spinning),
     ]);
 
     // Trash, inside the Cleanup section. Its own Preview and Empty Trash, as before.
 
     const trashInfo = trashView(this.trash ?? null);
-    const trashPreviewable = trashPreviewEnabled({ trash: this.trash ?? null, emptying: this.emptying });
-    const trashEmptyable = emptyTrashEnabled({ trashPlan: this.trashPlan, emptying: this.emptying });
+    const trashPreviewable = trashPreviewEnabled({ trash: this.trash ?? null, emptying: this.emptying, trashPlanning: this.trashPlanning });
+    const trashEmptyable = emptyTrashEnabled({ trashPlan: this.trashPlan, emptying: this.emptying, trashPlanning: this.trashPlanning });
+    const trashPreviewAction = actionButton({ busy: this.trashPlanning, enabled: trashPreviewable, idleLabel: "Preview", busyLabel: "Previewing…" });
+    const trashEmptyAction = actionButton({ busy: this.emptying, enabled: trashEmptyable, idleLabel: "Empty Trash…", busyLabel: "Emptying…" });
     const trashPlanBlock = () => {
       if (this.trashPlanError) return note(this.trashPlanError, t.ansi1);
       if (!this.trashPlan) return null;
@@ -618,13 +677,11 @@ export default class Machine extends View {
         note(TRASH_WARNING, t.ansi1),
       ]);
     };
-    const trashResultLine = () => {
+    const trashResultBox = () => {
       if (!this.trashResult) return null;
-      const ok = this.trashResult.ok;
-      return h_flex().gap(7).text_size(11.5).items_center().children([
-        div().flex_none().text_color(ok ? t.done : t.ansi1).child(ok ? "Done" : "Failed"),
-        div().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(ok ? "Trash emptied" : this.trashResult.error),
-      ]);
+      const r = this.trashResult;
+      return resultsCard(resultSummary([r]), "trash-results-done", (cx) => this.clearTrashResult(cx),
+        [resultRow({ ok: r.ok, path: "Trash emptied", error: r.error }, "trash-result")], 1);
     };
     const trashBlock = v_flex().flex_none().gap(8).children([
       div().font_semibold().text_size(12).child("Trash"),
@@ -637,12 +694,13 @@ export default class Machine extends View {
         .whitespace_normal().child("Moving items to the Trash doesn't free space until you empty it."),
       note("Home Trash only. Finder also empties the Trash on every connected volume.", t.dim),
       h_flex().flex_none().gap(8).items_center().children([
-        button("trash-plan", "Preview", (cx) => this.planTrash(cx), !trashPreviewable),
-        button("trash-empty", this.emptying ? "Emptying…" : "Empty Trash…", (cx) => this.emptyTrash(cx),
-          !trashEmptyable, "destructive"),
+        button("trash-plan", trashPreviewAction.label, (cx) => this.planTrash(cx), trashPreviewAction.disabled, "outline",
+          trashPreviewAction.spinning),
+        button("trash-empty", trashEmptyAction.label, (cx) => this.emptyTrash(cx), trashEmptyAction.disabled, "destructive",
+          trashEmptyAction.spinning),
       ]),
       trashPlanBlock(),
-      trashResultLine(),
+      trashResultBox(),
     ].filter(Boolean));
 
     const cachesErrors = [

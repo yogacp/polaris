@@ -235,6 +235,37 @@ test("parseDf rejects Available larger than the container size", () => {
   assert.throws(() => parseDf(dfWith(volumeRow({ blocks: 1000, available: 1001 }))), /available out of range on \//);
 });
 
+const HUGE_DIGITS = "9".repeat(400);
+
+test("parseDf rejects a 400-digit 1024-blocks value instead of reading Infinity", () => {
+  assert.throws(
+    () => parseDf(dfWith(volumeRow({ blocks: HUGE_DIGITS }))),
+    /unexpected df -k -l output: 1024-blocks is out of range on \//,
+  );
+});
+
+test("parseDf rejects a 400-digit Available value instead of reading Infinity", () => {
+  assert.throws(
+    () => parseDf(dfWith(volumeRow({ available: HUGE_DIGITS }))),
+    /unexpected df -k -l output: Available is out of range on \//,
+  );
+});
+
+test("parseDf rejects a 1024-blocks value whose byte size is not a safe integer", () => {
+  const big = String(2 ** 50);
+  assert.throws(() => parseDf(dfWith(volumeRow({ blocks: big, available: big }))), /1024-blocks is out of range on \//);
+});
+
+test("parseVmStat rejects a 400-digit page count instead of reading Infinity", () => {
+  const huge = VM_STAT_SAMPLE.replace(/^Pages free:.*$/m, `Pages free: ${HUGE_DIGITS}.`);
+  assert.throws(() => parseVmStat(huge), /unexpected vm_stat output: "Pages free" is out of range/);
+});
+
+test("parseVmStat rejects a 400-digit page size", () => {
+  const huge = VM_STAT_SAMPLE.replace("16384 bytes", `${HUGE_DIGITS} bytes`);
+  assert.throws(() => parseVmStat(huge), /unexpected vm_stat output: page size must be a positive integer/);
+});
+
 test("THRESHOLDS holds the pressure bands and the low-space line", () => {
   assert.deepEqual(THRESHOLDS, { pressure: { high: 85, critical: 95 }, lowSpaceFreePercent: 10 });
 });
@@ -310,6 +341,20 @@ test("parseSwapUsage reads a zero used value as 0", () => {
   assert.equal(parseSwapUsage("total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)\n"), 0);
 });
 
+test("parseSwapUsage rejects a 400-digit used value instead of reading Infinity", () => {
+  assert.throws(
+    () => parseSwapUsage(`total = 3072.00M  used = ${HUGE_DIGITS}M  free = 0.00M\n`),
+    /unexpected sysctl -n vm.swapusage output: used value is out of range/,
+  );
+});
+
+test("parseSwapUsage rejects a used value whose byte count after the unit is not a safe integer", () => {
+  assert.throws(
+    () => parseSwapUsage("total = 0.00M  used = 9999999999G  free = 0.00M\n"),
+    /unexpected sysctl -n vm.swapusage output: used value is out of range/,
+  );
+});
+
 test("parseSwapUsage rejects output without a used value", () => {
   assert.throws(() => parseSwapUsage("garbage\n"), /unexpected sysctl -n vm.swapusage output: "garbage"/);
 });
@@ -350,6 +395,16 @@ test("memoryFigures maps vm_stat pages and swap to the memory figures in bytes",
     freeBytes: (9825 + 4804) * PAGE,
     swapUsedBytes: REAL_SWAP,
   });
+});
+
+test("memoryFigures rejects free memory above total memory", () => {
+  const freeTooBig = { ...REAL_VM, free: 2_000_000 };
+  assert.throws(() => figuresFrom(freeTooBig), /unexpected memory figures: free memory exceeds total memory/);
+});
+
+test("memoryFigures rejects cached memory above total memory", () => {
+  const cachedTooBig = { ...REAL_VM, fileBacked: 2_000_000 };
+  assert.throws(() => figuresFrom(cachedTooBig), /unexpected memory figures: cached memory exceeds total memory/);
 });
 
 test("memoryFigures maps every field from vm_stat at page size 4096", () => {

@@ -3,11 +3,12 @@
 // an absolute macOS binary with an argv array (no PATH lookup, no shell).
 //
 // rename is `mv -n`, which can exit 0 without moving anything, or move the item into a folder that
-// appeared at the destination. So an existing destination is refused before mv runs, and success means
-// the destination holds the source's own inode (read before the move). A process that recreates the
-// source right after the move does not turn a good move into a failure. A copy across volumes is
-// reported as a failure, not as success. Not atomic: a race between the checks and the move remains;
-// renamex_np with RENAME_EXCL would close it but needs a native helper.
+// appeared at the destination. So an existing destination is refused before mv runs. After mv, the folder
+// that holds the item must be realpath(home)/.Trash and the destination must hold the source's own inode
+// (read before the move). A process that recreates the source right after the move does not turn a good
+// move into a failure. A copy across volumes is reported as a failure, not as success. The checks run
+// after the move, so a race can still move an item to the wrong place; the failure reports where it went.
+// renamex_np with RENAME_EXCL would prevent it but needs a native helper.
 
 const STAT = "/usr/bin/stat";
 const REALPATH = "/bin/realpath";
@@ -20,7 +21,7 @@ function asNotFound(out, path) {
   return new Error(`exited with ${out.code}${detail ? `: ${detail}` : ""}`);
 }
 
-export function createFsAdapter({ run, readdir }) {
+export function createFsAdapter({ run, readdir, home }) {
   async function lstat(path) {
     const out = await run(STAT, ["-f", "%i %HT", path]);
     if (out.code !== 0) throw asNotFound(out, path);
@@ -43,14 +44,33 @@ export function createFsAdapter({ run, readdir }) {
     }
   }
 
+  async function realpath(path) {
+    if (!path.startsWith("/")) throw new Error("realpath needs an absolute path");
+    const out = await run(REALPATH, [path]);
+    if (out.code !== 0) throw asNotFound(out, path);
+    return String(out.stdout ?? "").replace(/\r?\n$/, "");
+  }
+
+  async function assertLandedInTrash(to) {
+    const cut = to.lastIndexOf("/");
+    const dir = to.slice(0, cut) || "/";
+    const name = to.slice(cut + 1);
+    let expected;
+    let actual;
+    try {
+      expected = `${await realpath(home)}/.Trash`;
+      actual = await realpath(dir);
+    } catch (err) {
+      throw new Error(`could not verify where ${to} was moved (${err.message}); it was not moved back`);
+    }
+    if (actual !== expected) {
+      throw new Error(`moved to an unexpected location: ${actual}/${name} (expected the Trash at ${expected}); it was not moved back`);
+    }
+  }
+
   return {
     lstat,
-    async realpath(path) {
-      if (!path.startsWith("/")) throw new Error("realpath needs an absolute path");
-      const out = await run(REALPATH, [path]);
-      if (out.code !== 0) throw asNotFound(out, path);
-      return String(out.stdout ?? "").replace(/\r?\n$/, "");
-    },
+    realpath,
     async readdir(path) {
       try {
         return await readdir(path);
@@ -60,14 +80,16 @@ export function createFsAdapter({ run, readdir }) {
       }
     },
     async rename(from, to) {
+      if (typeof home !== "string" || !home.startsWith("/")) throw new Error("no absolute home folder configured; nothing was moved");
       const source = await lstat(from);
       if ((await lstatOrNull(to)) !== null) throw Object.assign(new Error(`not moved: ${to} already exists`), { code: "EEXIST" });
       const out = await run(MV, ["-n", "--", from, to]);
       if (out.code !== 0) throw new Error(`mv exited with ${out.code}: ${String(out.stderr ?? "").trim()}`);
+      await assertLandedInTrash(to);
       const dest = await lstatOrNull(to);
       if (dest === null) throw Object.assign(new Error(`not moved: nothing at ${to} after mv`), { code: "ENOENT" });
       if (dest.ino !== source.ino) {
-        throw Object.assign(new Error(`not moved: ${to} is not the moved item (mv may have moved it into a folder)`), { code: "EEXIST" });
+        throw Object.assign(new Error(`moved to an unexpected location: ${to} is not the moved item (mv may have moved it into a folder)`), { code: "EEXIST" });
       }
     },
   };

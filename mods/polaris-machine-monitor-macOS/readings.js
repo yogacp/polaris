@@ -36,6 +36,14 @@ function volumeName(mount) {
   return mount === "/" ? "Macintosh HD" : mount.split("/").pop();
 }
 
+function dfCount(digits, column, mount) {
+  const value = Number(digits);
+  if (!Number.isSafeInteger(value) || !Number.isSafeInteger(value * KIB)) {
+    throw new Error(`unexpected df -k -l output: ${column} is out of range on ${mount}`);
+  }
+  return value;
+}
+
 export function parseDf(stdout) {
   const lines = String(stdout).split(/\r?\n/);
   const header = lines.findIndex((line) => line.startsWith(DF_HEADER));
@@ -51,9 +59,9 @@ export function parseDf(stdout) {
     if (!match) throw new Error(`unexpected df -k -l output: cannot read row "${line}"`);
     const [, , blocks, , available, capacity, mount] = match;
     if (Number(capacity) > 100) throw new Error(`unexpected df -k -l output: capacity ${capacity}% on ${mount}`);
+    const total = dfCount(blocks, "1024-blocks", mount);
+    const free = dfCount(available, "Available", mount);
     if (!isUserVolume(mount)) continue;
-    const total = Number(blocks);
-    const free = Number(available);
     if (total <= 0 || free > total) throw new Error(`unexpected df -k -l output: available out of range on ${mount}`);
     // Free space is the container's Available over its size. df's Capacity column is not used: on APFS it
     // covers only the sealed system volume and hides a nearly full container.
@@ -76,7 +84,10 @@ export function parseDf(stdout) {
 
 function countOf(text, label) {
   const line = new RegExp(`^${label}:\\s+(\\d+)\\.?\\s*$`, "m").exec(text);
-  return line ? Number(line[1]) : null;
+  if (!line) return null;
+  const value = Number(line[1]);
+  if (!Number.isSafeInteger(value)) throw new Error(`unexpected vm_stat output: "${label}" is out of range`);
+  return value;
 }
 
 export function parseVmStat(stdout) {
@@ -100,7 +111,11 @@ export function parseSwapUsage(stdout) {
   const text = String(stdout ?? "");
   const match = SWAP_USED.exec(text);
   if (!match) throw new Error(`unexpected sysctl -n vm.swapusage output: "${text.trim()}"`);
-  return Math.round(Number(match[1]) * SWAP_UNIT_BYTES[match[2]]);
+  const bytes = Math.round(Number(match[1]) * SWAP_UNIT_BYTES[match[2]]);
+  if (!Number.isSafeInteger(bytes)) {
+    throw new Error(`unexpected sysctl -n vm.swapusage output: used value is out of range: "${match[0]}"`);
+  }
+  return bytes;
 }
 
 export function parseMemTotal(stdout) {
@@ -136,6 +151,8 @@ export function memoryFigures({ vmStat, memsize, swapUsedBytes }) {
   if (!(totalBytes > 0) || usedBytes > totalBytes) {
     throw new Error("unexpected memory figures: used memory exceeds total memory");
   }
+  if (freeBytes > totalBytes) throw new Error("unexpected memory figures: free memory exceeds total memory");
+  if (cachedBytes > totalBytes) throw new Error("unexpected memory figures: cached memory exceeds total memory");
   return { totalBytes, usedBytes, appBytes, wiredBytes, compressedBytes, cachedBytes, freeBytes, swapUsedBytes };
 }
 

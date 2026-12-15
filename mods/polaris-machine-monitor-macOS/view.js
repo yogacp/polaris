@@ -250,21 +250,47 @@ export function offerErrorLines(errors) {
   return errors.map((e) => `Could not read ${tildePath(e.root)}: ${e.error}`);
 }
 
-// Gating for the buttons. The panel disables a control when its function returns false.
-export function cachesPreviewEnabled({ selectedCount, cleaning }) {
-  return selectedCount > 0 && !cleaning;
+// Gating for the buttons. The panel disables a control when its function returns false. Preview and
+// Clean up are partners: while either runs, both are off.
+export function cachesPreviewEnabled({ selectedCount, cleaning, planning }) {
+  return selectedCount > 0 && !cleaning && !planning;
 }
 
-export function cleanEnabled({ plan, cleaning }) {
-  return Boolean(plan && plan.items.length > 0 && !cleaning);
+export function cleanEnabled({ plan, cleaning, planning }) {
+  return Boolean(plan && plan.items.length > 0 && !cleaning && !planning);
 }
 
-export function trashPreviewEnabled({ trash, emptying }) {
-  return Boolean(trash && trash.itemCount > 0 && !emptying);
+export function trashPreviewEnabled({ trash, emptying, trashPlanning }) {
+  return Boolean(trash && trash.itemCount > 0 && !emptying && !trashPlanning);
 }
 
-export function emptyTrashEnabled({ trashPlan, emptying }) {
-  return Boolean(trashPlan && trashPlan.items.length > 0 && !emptying);
+export function emptyTrashEnabled({ trashPlan, emptying, trashPlanning }) {
+  return Boolean(trashPlan && trashPlan.items.length > 0 && !emptying && !trashPlanning);
+}
+
+// One action button. Its label and spinner follow the busy flag, and it is off while busy.
+export function actionButton({ busy, enabled, idleLabel, busyLabel }) {
+  return { label: busy ? busyLabel : idleLabel, spinning: busy, disabled: busy || !enabled };
+}
+
+// A results box shows at most RESULT_ROWS rows. Past that it keeps its height and scrolls inside.
+export const RESULT_ROWS = 10;
+export const RESULT_ROW_HEIGHT = 20;
+export const RESULT_GAP = 2;
+
+export function resultsBox(count) {
+  return { rows: Math.min(count, RESULT_ROWS), scroll: count > RESULT_ROWS };
+}
+
+// Height of the scroll area: RESULT_ROWS rows and the gaps between them, so 10 rows fit without a scroll.
+export function resultsListHeight() {
+  return RESULT_ROWS * RESULT_ROW_HEIGHT + (RESULT_ROWS - 1) * RESULT_GAP;
+}
+
+// Clears the result of the last Clean up or Preview. Selection and plan are kept, so Done and a new
+// Preview never change what is picked.
+export function withoutResults(state) {
+  return { selected: state.selected, plan: state.plan, planError: state.planError, results: null };
 }
 
 // The plan limit is cleanup.js's own constant, passed in by the caller. limitMs must be a finite number.
