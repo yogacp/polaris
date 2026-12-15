@@ -20,6 +20,8 @@ A night-sky glass layout and a set of mods for [Herdr](https://github.com/herdrd
 | `polaris-tabs` | The tab strip and the panel buttons. |
 | `polaris-chrome` | The sidebar brand and footer, with the Appearance choice. |
 | `polaris-status` | The status bar at the bottom. |
+| `polaris-bubble` | Agent notifications as a floating glass bubble, plus a system notification when Herdr is in the background. |
+| `polaris-machine-monitor-macOS` | The Machine panel: memory pressure over 3 minutes, disk space, and cache and Trash cleanup. macOS only. |
 | `preview-screen` | Holds the frames for `polaris-preview`. It shows nothing. |
 
 ## Previews
@@ -84,7 +86,7 @@ Switch to the Polaris layout in Herdr. Deleting the copied files removes it, and
 
 ### Requirements
 
-- Herdr desktop app, on macOS for the full set. Explorer uses Finder and the pasteboard, and Obsidian uses `/Applications/Obsidian.app`.
+- Herdr desktop app, on macOS for the full set. Explorer uses Finder and the pasteboard, and Obsidian uses `/Applications/Obsidian.app`. The Machine panel is macOS only, and it may need Full Disk Access for the Trash and some caches.
 - Google Chrome, for the Preview and for Mermaid diagrams.
 - The Claude Code CLI (`claude`), for Extensions and for the Timeline's transcripts.
 - Obsidian, optional, for the vault and to-do panels.
@@ -104,6 +106,8 @@ Some mods use the network or run programs on purpose. Each mod's `RECIPE.md` has
 - **polaris-preview** starts Chrome with a debugging port on 127.0.0.1 and talks to it only on that address.
 - **polaris-explorer** runs `osascript`, `cp`, `mv` and `find` on the paths you pick.
 - **polaris-timeline** reads the transcript files of Claude Code agents.
+- **polaris-bubble** posts a system notification with `osascript` on macOS, `notify-send` on Linux, or PowerShell on Windows, only when the Herdr window is not active.
+- **polaris-machine-monitor-macOS** runs `vm_stat`, `sysctl`, `memory_pressure` and `df` to read the Mac, and `du` on the cache and Trash folders. It moves cache folders to `~/.Trash` with `mv`, and empties the Trash through Finder with `osascript`. It runs `npm cache clean` only on `~/.npm`. Some folders need Full Disk Access.
 
 ## How the repository works
 

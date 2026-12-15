@@ -21,7 +21,7 @@ A night-sky glass layout for Herdr. Dark navy wallpaper, gold accents, and panel
 
 **Built from**
 - Layout: `layouts/Polaris.json`. Node tree: `root` (row) > `sidebar` (brand, `sidebar-lists` with spaces and agents, footer) and `work` (tabs, `work-body` with `main` and `panel`), then `status`.
-- Mods from this repo: `polaris-chrome` (brand, footer), `polaris-tabs` (tab strip), `polaris-status` (status bar), `polaris-todo-vault` (todos), `polaris-obsidian-vault` (obsidian), `polaris-extensions` (extensions), `polaris-preview` (preview), `polaris-timeline` (prompts), `polaris-explorer` (explorer).
+- Mods from this repo: `polaris-chrome` (brand, footer), `polaris-tabs` (tab strip), `polaris-status` (status bar), `polaris-todo-vault` (todos), `polaris-obsidian-vault` (obsidian), `polaris-extensions` (extensions), `polaris-preview` (preview), `polaris-timeline` (prompts), `polaris-explorer` (explorer), `polaris-bubble` (agent notifications), `polaris-machine-monitor-macOS` (Machine panel).
 - Shared frame mod: `preview-screen`, which holds the Preview's frames.
 - Shipped with Herdr: `spaces`, `agents`, `files`, `changes`, and the `main` pane.
 
@@ -29,7 +29,7 @@ A night-sky glass layout for Herdr. Dark navy wallpaper, gold accents, and panel
 - Install by copying `layouts/Polaris.json` to `~/.config/herdr-app/layouts/`, and each `mods/<name>/` folder (including `preview-screen`) to `~/.config/herdr-app/mods/`. If a name is taken, rename the new one and update the mod names in the layout.
 - The Obsidian and to-do panels read `~/Documents/Obsidian` and `~/Documents/Obsidian/TODO`. Create them, or change the constants in `mods/polaris-obsidian-vault/setup.js` and `mods/polaris-todo-vault/todo-core.js`.
 - Needs Google Chrome (Preview and Mermaid), the Claude Code CLI (`claude`, for Extensions and Timeline's transcripts), and the Mermaid CLI, which installs itself on first use. Obsidian is optional.
-- macOS only: Explorer uses `osascript`, Finder for Trash, and the pasteboard.
+- macOS only: Explorer uses `osascript`, Finder for Trash, and the pasteboard. The Machine panel is macOS only.
 - `mods/preview-screen/*.jpg` are written at runtime and are not in the repo.
 - The font is MesloLGM Nerd Font Mono. Without it, the layout falls back to the system monospace font.
 
