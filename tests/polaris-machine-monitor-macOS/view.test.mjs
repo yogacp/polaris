@@ -1,24 +1,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  formatBytes, gbLabel, memoryView, pressureView, disksView, isLowSpace, updatedLabel,
+  formatBytes, gbLabel, memoryView, memoryStack, pressureView, levelTone, chartGuides, disksView, isLowSpace, updatedLabel,
   offerRows, toggleKey, selectionsFor, planView, trashPlanLine, selectableKeys, selectionState,
   categoryOf, categoryCounts, filterChips, activeFilter, filterItems, visibleItems, filterState,
-  selectAllIn, selectedTotals, selectedLabel, largestKb, shareOf, cachesHeaderLabel, trashView, summaryView,
-  CACHE_PREVIEW_COUNT, trashHeaderLabel, initialSections, toggledSections, isOpen,
+  selectAllIn, selectedTotals, selectedLabel, largestKb, shareOf, cleanupSummaryLabel, trashView, summaryView,
+  CACHE_PREVIEW_COUNT, initialSections, toggledSections, isOpen,
   freshnessLabel, RELOAD_MS, reloadDue, keepSelection, offerErrorLines, cachesPreviewEnabled, cleanEnabled,
   trashPreviewEnabled, emptyTrashEnabled, planExpiry, permissionDenied, FULL_DISK_ACCESS,
+  HISTORY_WINDOW_MS, HISTORY_SLOTS, pushHistory, chartSlots, historyPoint, clampPercent, pointY, chartX, dotTop,
+  chartPoint, chartSegments, latestChartPoint, areaOutline, CHART_HEIGHT, CHART_TOP,
 } from "../../mods/polaris-machine-monitor-macOS/view.js";
+import { THRESHOLDS } from "../../mods/polaris-machine-monitor-macOS/readings.js";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
-test("formatBytes picks a unit and drops a trailing .0", () => {
+test("formatBytes keeps two decimals on GB and one on MB, and drops a trailing .0 on KB", () => {
   assert.equal(formatBytes(0), "0 B");
   assert.equal(formatBytes(512 * 1024), "512 KB");
-  assert.equal(formatBytes(9.6 * GB), "9.6 GB");
-  assert.equal(formatBytes(16 * GB), "16 GB");
-  assert.equal(formatBytes(245.4 * GB), "245 GB");
+  assert.equal(formatBytes(9.6 * GB), "9.60 GB");
+  assert.equal(formatBytes(16 * GB), "16.00 GB");
+  assert.equal(formatBytes(245.4 * GB), "245.40 GB");
+  assert.equal(formatBytes(3 * MB), "3 MB");
   assert.equal(formatBytes(1.8 * 1024 ** 4), "1.8 TB");
 });
 
@@ -27,49 +31,189 @@ test("formatBytes and gbLabel refuse a negative or non-finite size", () => {
   assert.throws(() => gbLabel(Number.NaN), /cannot show/);
 });
 
-test("gbLabel always uses GB, even under one GB", () => {
-  assert.equal(gbLabel(GB / 2), "0.5 GB");
-  assert.equal(gbLabel(3.7 * GB), "3.7 GB");
+test("gbLabel always uses GB with two decimals, even under one GB", () => {
+  assert.equal(gbLabel(GB / 2), "0.50 GB");
+  assert.equal(gbLabel(3.92 * GB), "3.92 GB");
+  assert.equal(gbLabel(0), "0.00 GB");
 });
 
 const memory = {
   totalBytes: 16 * GB,
+  usedBytes: 9.6 * GB,
+  appBytes: 4 * GB,
   wiredBytes: 2 * GB,
-  activeBytes: 4 * GB,
   compressedBytes: 3.6 * GB,
   cachedBytes: 4 * GB,
   freeBytes: 2.4 * GB,
-  inUseBytes: 9.6 * GB,
-  pressure: { level: "ok", source: "memory_pressure" },
+  swapUsedBytes: 0.5 * GB,
+  pressure: { level: "ok", source: "memory_pressure", percent: 49 },
 };
 
-test("memoryView ring fractions sum to 1 and follow the legend order", () => {
+test("memoryView shows Used as App + Wired + Compressed, with two-decimal GB", () => {
   const view = memoryView(memory);
-  const sum = view.ring.reduce((total, part) => total + part.fraction, 0);
+  assert.equal(view.totalLabel, "16.00 GB");
+  assert.deepEqual(view.legendLeft.map((r) => [r.label, r.value]), [
+    ["Used", "9.60 GB"],
+    ["Cached files", "4.00 GB"],
+    ["Swap used", "0.50 GB"],
+  ]);
+  assert.equal(view.legendLeft[0].headline, true);
+  assert.deepEqual(view.legendRight.map((r) => [r.label, r.value]), [
+    ["App memory", "4.00 GB"],
+    ["Wired", "2.00 GB"],
+    ["Compressed", "3.60 GB"],
+  ]);
+});
+
+test("memoryStack fractions sum to 1 in the order App, Wired, Compressed, Cached, Free", () => {
+  const stack = memoryStack(memory);
+  assert.deepEqual(stack.map((p) => p.label), ["App memory", "Wired", "Compressed", "Cached files", "Free"]);
+  const sum = stack.reduce((total, part) => total + part.fraction, 0);
   assert.ok(Math.abs(sum - 1) < 1e-9);
-  assert.deepEqual(view.legend.map((r) => r.label), ["Wired", "Active", "Compressed", "Cached files", "Free"]);
-  assert.equal(view.totalLabel, "16 GB total");
-  assert.equal(view.inUseLabel, "9.6 GB");
 });
 
-test("memoryView ring is empty, not NaN, when every part is zero", () => {
-  const view = memoryView({ ...memory, wiredBytes: 0, activeBytes: 0, compressedBytes: 0, cachedBytes: 0, freeBytes: 0, inUseBytes: 0 });
-  assert.ok(view.ring.every((part) => part.fraction === 0));
+test("memoryStack is all zeros, not NaN, when every part is zero", () => {
+  const stack = memoryStack({ ...memory, appBytes: 0, wiredBytes: 0, compressedBytes: 0, cachedBytes: 0, freeBytes: 0 });
+  assert.ok(stack.every((part) => part.fraction === 0));
 });
 
-test("pressure marker sits at the centre of its level's third", () => {
-  assert.equal(pressureView({ level: "ok", source: "memory_pressure" }).markerFraction, 1 / 6);
-  assert.equal(pressureView({ level: "high", source: "memory_pressure" }).markerFraction, 1 / 2);
-  assert.equal(pressureView({ level: "critical", source: "derived" }).markerFraction, 5 / 6);
-});
-
-test("pressureView names the level and marks only the current segment", () => {
-  const view = pressureView({ level: "high", source: "memory_pressure" });
-  assert.equal(view.word, "Warning");
-  assert.deepEqual(view.levels.map((l) => l.current), [false, true, false]);
-  assert.equal(view.derived, false);
+test("pressureView names the level, its colour, and whether the reading was derived", () => {
+  assert.deepEqual(pressureView({ level: "high", source: "memory_pressure" }), { word: "Warning", tone: "working", derived: false });
   assert.equal(pressureView({ level: "ok", source: "derived" }).derived, true);
+  assert.equal(pressureView({ level: "critical", source: "memory_pressure" }).word, "Critical");
   assert.throws(() => pressureView({ level: "bogus", source: "x" }), /unknown pressure level/);
+});
+
+test("levelTone gives each level its colour and refuses an unknown level", () => {
+  assert.equal(levelTone("ok"), "done");
+  assert.equal(levelTone("high"), "working");
+  assert.equal(levelTone("critical"), "ansi1");
+  assert.throws(() => levelTone("bogus"), /unknown pressure level/);
+});
+
+test("chartGuides sit at readings.js thresholds, 85 for Warning and 95 for Critical", () => {
+  assert.equal(THRESHOLDS.pressure.high, 85);
+  assert.equal(THRESHOLDS.pressure.critical, 95);
+  assert.deepEqual(chartGuides().map((g) => [g.percent, g.label]), [[85, "Warning 85%"], [95, "Critical 95%"]]);
+});
+
+test("pushHistory starts from an empty buffer and appends the newest point on the right", () => {
+  const first = pushHistory([], { takenAt: 0, percent: 10, level: "ok" });
+  assert.equal(first.length, 1);
+  const second = pushHistory(first, { takenAt: 3000, percent: 20, level: "ok" });
+  assert.deepEqual(second.map((p) => p.percent), [10, 20]);
+});
+
+test("pushHistory drops points that are three minutes old or more", () => {
+  const buffer = [{ takenAt: 0, percent: 1 }, { takenAt: 3000, percent: 2 }];
+  const next = pushHistory(buffer, { takenAt: HISTORY_WINDOW_MS, percent: 3 });
+  assert.deepEqual(next.map((p) => p.percent), [2, 3]);
+});
+
+test("pushHistory keeps exactly 60 points at a 3-second cadence and drops the oldest", () => {
+  let buffer = [];
+  for (let i = 0; i < 100; i++) buffer = pushHistory(buffer, { takenAt: i * 3000, percent: i });
+  assert.equal(HISTORY_SLOTS, 60);
+  assert.equal(buffer.length, 60);
+  assert.equal(buffer[0].percent, 40);
+  assert.equal(buffer.at(-1).percent, 99);
+});
+
+test("chartSlots pads the left with empty slots until the buffer fills", () => {
+  const slots = chartSlots([]);
+  assert.equal(slots.length, 60);
+  assert.ok(slots.every((s) => s === null));
+  const filled = chartSlots(Array.from({ length: 60 }, (_, i) => ({ takenAt: i * 3000, percent: i })));
+  assert.equal(filled[0].percent, 0);
+  assert.equal(filled[59].percent, 59);
+});
+
+test("clampPercent keeps a percent between 0 and 100 and refuses a non-finite value", () => {
+  assert.equal(clampPercent(-5), 0);
+  assert.equal(clampPercent(120), 100);
+  assert.equal(clampPercent(49.5), 49.5);
+  assert.throws(() => clampPercent(Number.NaN), /cannot chart/);
+});
+
+test("pointY puts 100 percent at the top of the plot and 0 percent at the bottom, clamped", () => {
+  assert.equal(CHART_HEIGHT, 104);
+  assert.equal(pointY(100), CHART_TOP);
+  assert.equal(pointY(0), CHART_HEIGHT);
+  assert.equal(pointY(50), (CHART_TOP + CHART_HEIGHT) / 2);
+  assert.equal(pointY(150), CHART_TOP);
+  assert.equal(pointY(-10), CHART_HEIGHT);
+});
+
+test("pointY keeps the Critical guide's label (13 px above it) inside the plot", () => {
+  assert.ok(pointY(95) - 13 >= 0);
+});
+
+test("chartX maps the 60 slots across the full width, oldest at 0 and now at 100", () => {
+  assert.equal(chartX(0), 0);
+  assert.equal(chartX(59), 100);
+  assert.equal(chartX(30), (30 / 59) * 100);
+  assert.throws(() => chartX(60), RangeError);
+  assert.throws(() => chartX(-1), RangeError);
+  assert.throws(() => chartX(1.5), RangeError);
+});
+
+test("dotTop centres the dot on the point and keeps it inside the plot", () => {
+  assert.equal(dotTop(50), 47);
+  assert.equal(dotTop(CHART_TOP), CHART_TOP - 3);
+  assert.equal(dotTop(0), 0);
+  assert.equal(dotTop(CHART_HEIGHT), CHART_HEIGHT - 6);
+});
+
+test("chartPoint gives x as a percent of the width, y in pixels from the clamped percent, and the level's tone", () => {
+  assert.deepEqual(chartPoint(59, { percent: 100, level: "critical" }), { x: 100, y: CHART_TOP, level: "critical", tone: "ansi1" });
+  assert.deepEqual(chartPoint(0, { percent: 120, level: "ok" }), { x: 0, y: CHART_TOP, level: "ok", tone: "done" });
+});
+
+test("chartSegments on an empty window draws nothing and has no latest point", () => {
+  assert.deepEqual(chartSegments(chartSlots([])), []);
+  assert.equal(latestChartPoint(chartSlots([])), null);
+  assert.deepEqual(chartSegments([]), []);
+  assert.equal(latestChartPoint([]), null);
+});
+
+test("chartSegments splits the line by level and shares the boundary point between neighbours", () => {
+  const readings = [
+    { percent: 10, level: "ok" }, { percent: 20, level: "ok" },
+    { percent: 86, level: "high" }, { percent: 90, level: "high" },
+    { percent: 96, level: "critical" }, { percent: 97, level: "critical" },
+    { percent: 50, level: "ok" },
+  ].map((r, i) => ({ takenAt: i * 3000, ...r }));
+  const segments = chartSegments(chartSlots(readings));
+  assert.deepEqual(segments.map((s) => s.level), ["ok", "high", "critical", "ok"]);
+  assert.deepEqual(segments.map((s) => s.points.map((p) => p.x)), [
+    [chartX(53), chartX(54), chartX(55)],
+    [chartX(55), chartX(56), chartX(57)],
+    [chartX(57), chartX(58), chartX(59)],
+    [chartX(59)],
+  ]);
+  assert.equal(segments[0].tone, "done");
+  assert.equal(segments[2].tone, "ansi1");
+});
+
+test("chartSegments leaves a gap where the window has an empty slot", () => {
+  const entry = { percent: 10, level: "ok" };
+  const segments = chartSegments([entry, null, entry]);
+  assert.deepEqual(segments.map((s) => s.points.map((p) => p.x)), [[chartX(0)], [chartX(2)]]);
+});
+
+test("latestChartPoint is the newest reading at the right edge once the buffer has one", () => {
+  const slots = chartSlots([{ takenAt: 0, percent: 30, level: "ok" }]);
+  assert.deepEqual(latestChartPoint(slots), { x: 100, y: pointY(30), level: "ok", tone: "done" });
+});
+
+test("areaOutline closes the segment down to the bottom of the plot", () => {
+  const outline = areaOutline([{ x: 10, y: 20 }, { x: 30, y: 40 }]);
+  assert.deepEqual(outline.slice(2), [{ x: 30, y: CHART_HEIGHT }, { x: 10, y: CHART_HEIGHT }]);
+});
+
+test("historyPoint reads the clamped percent and the level from the memory reading", () => {
+  const point = historyPoint({ pressure: { level: "critical", source: "memory_pressure", percent: 101 } }, 7000);
+  assert.deepEqual(point, { takenAt: 7000, percent: 100, level: "critical" });
 });
 
 test("low-space tag follows the readings flag and never recomputes it", () => {
@@ -80,15 +224,15 @@ test("low-space tag follows the readings flag and never recomputes it", () => {
 
 test("trashPlanLine sums the plan's items and reads the plan's own item count", () => {
   const plan = { items: [{ kind: "empty-trash", path: "/h/.Trash", sizeKb: 2 * 1024 * 1024 }], itemCount: 1 };
-  assert.equal(trashPlanLine(plan), "Empty Trash: 2 GB, 1 item");
-  assert.equal(trashPlanLine({ ...plan, itemCount: 3 }), "Empty Trash: 2 GB, 3 items");
+  assert.equal(trashPlanLine(plan), "Empty Trash: 2.00 GB, 1 item");
+  assert.equal(trashPlanLine({ ...plan, itemCount: 3 }), "Empty Trash: 2.00 GB, 3 items");
 });
 
 test("disksView shows free of total and fills the bar by df's used share", () => {
   const [row] = disksView([{
     name: "Macintosh HD", mount: "/", totalBytes: 245 * GB, usedBytes: 100 * GB, freeBytes: 21 * GB, percentFree: 57,
   }]);
-  assert.equal(row.freeLabel, "21 GB free of 245 GB");
+  assert.equal(row.freeLabel, "21.00 GB free of 245.00 GB");
   assert.equal(row.lowSpace, false);
   assert.equal(row.usedFraction, 0.43);
 });
@@ -259,15 +403,18 @@ test("largestKb ignores unknown sizes and shareOf draws each item against the la
   assert.equal(shareOf(5, 0), 0);
 });
 
-test("cachesHeaderLabel reads count found and the total of known sizes", () => {
-  assert.equal(cachesHeaderLabel(sized), "5 found · 3.5 MB");
-  assert.equal(cachesHeaderLabel([]), "0 found · 0 B");
+test("cleanupSummaryLabel reads the cache count, the known total, and the Trash in one line", () => {
+  assert.equal(cleanupSummaryLabel(sized, { sizeKb: 3 * 1024, itemCount: 2 }), "5 caches · 3.5 MB · Trash 3 MB");
+  assert.equal(cleanupSummaryLabel([sized[0]], null), "1 cache · 1 MB · Trash 0 B");
+  assert.equal(cleanupSummaryLabel([], null), "0 caches · 0 B · Trash 0 B");
+  assert.equal(cleanupSummaryLabel([{ kind: "trash", path: "/h/x", sizeKb: 2 * 1024 * 1024 }], { sizeKb: 2 * 1024 * 1024, itemCount: 1 }),
+    "1 cache · 2.00 GB · Trash 2.00 GB");
 });
 
 test("trashView reads an empty or missing Trash as zero items and zero bytes", () => {
   assert.deepEqual(trashView(null), { countLabel: "0 items", sizeLabel: "0 B" });
   assert.deepEqual(trashView({ sizeKb: 1536, itemCount: 1 }), { countLabel: "1 item", sizeLabel: "1.5 MB" });
-  assert.deepEqual(trashView({ sizeKb: 2 * 1024 * 1024, itemCount: 14 }), { countLabel: "14 items", sizeLabel: "2 GB" });
+  assert.deepEqual(trashView({ sizeKb: 2 * 1024 * 1024, itemCount: 14 }), { countLabel: "14 items", sizeLabel: "2.00 GB" });
 });
 
 test("summaryView totals the selected caches and the Trash, with the Trash caveat", () => {
@@ -302,43 +449,39 @@ test("summaryView ignores an unknown-size item even when it is in the selection"
   assert.equal(view.cachesLabel, "Caches 0 B selected");
 });
 
-test("both disclosure sections start closed", () => {
+test("the Cleanup section and its help box start closed", () => {
   const sections = initialSections();
-  assert.equal(isOpen(sections, "caches"), false);
-  assert.equal(isOpen(sections, "trash"), false);
+  assert.equal(isOpen(sections, "cleanup"), false);
+  assert.equal(isOpen(sections, "cleanupHelp"), false);
 });
 
-test("toggling one section does not change the other", () => {
-  const opened = toggledSections(initialSections(), "caches", true);
-  assert.equal(isOpen(opened, "caches"), true);
-  assert.equal(isOpen(opened, "trash"), false);
-  const both = toggledSections(opened, "trash", true);
-  const closedCaches = toggledSections(both, "caches", false);
-  assert.equal(isOpen(closedCaches, "caches"), false);
-  assert.equal(isOpen(closedCaches, "trash"), true);
+test("toggling the help box does not change the section, and the other way round", () => {
+  const opened = toggledSections(initialSections(), "cleanup", true);
+  assert.equal(isOpen(opened, "cleanup"), true);
+  assert.equal(isOpen(opened, "cleanupHelp"), false);
+  const helpOpen = toggledSections(opened, "cleanupHelp", true);
+  const closed = toggledSections(helpOpen, "cleanup", false);
+  assert.equal(isOpen(closed, "cleanup"), false);
+  assert.equal(isOpen(closed, "cleanupHelp"), true);
 });
 
 test("toggledSections returns a new object and leaves the old state unchanged", () => {
   const before = initialSections();
-  const after = toggledSections(before, "trash", true);
+  const after = toggledSections(before, "cleanup", true);
   assert.notEqual(after, before);
-  assert.equal(isOpen(before, "trash"), false);
+  assert.equal(isOpen(before, "cleanup"), false);
 });
 
-test("toggledSections refuses an unknown section", () => {
+test("toggledSections refuses an unknown section, including the old caches and trash keys", () => {
   assert.throws(() => toggledSections(initialSections(), "system", true), /unknown section/);
+  assert.throws(() => toggledSections(initialSections(), "caches", true), /unknown section/);
 });
 
 test("the open state survives a refresh that replaces the readings", () => {
-  let state = { sections: toggledSections(initialSections(), "caches", true), reading: { takenAt: 1 } };
+  let state = { sections: toggledSections(initialSections(), "cleanup", true), reading: { takenAt: 1 } };
   state = { ...state, reading: { takenAt: 4000 } };
-  assert.equal(isOpen(state.sections, "caches"), true);
-  assert.equal(isOpen(state.sections, "trash"), false);
-});
-
-test("trashHeaderLabel reads count items and size, and reads an empty Trash as zero", () => {
-  assert.equal(trashHeaderLabel(null), "0 items · 0 B");
-  assert.equal(trashHeaderLabel({ itemCount: 3, sizeKb: 2 * 1024 * 1024 }), "3 items · 2 GB");
+  assert.equal(isOpen(state.sections, "cleanup"), true);
+  assert.equal(isOpen(state.sections, "cleanupHelp"), false);
 });
 
 test("updatedLabel moves from seconds to minutes", () => {

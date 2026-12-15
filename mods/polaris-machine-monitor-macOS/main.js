@@ -2,28 +2,30 @@
 // come from readings.js (vm_stat, memory_pressure, df) every 3 seconds. Cleanup is two steps: the
 // person picks caches, previews the plan with sizes, then presses Clean up, which runs execute()
 // with the plan's own token. Trash follows the same two steps and is permanent. The pure logic
-// lives in view.js, donut.js, readings.js, cleanup.js and fs-adapter.js; this file only draws and
-// wires.
+// lives in view.js, readings.js, cleanup.js and fs-adapter.js; this file only draws and wires.
 
-import { View, div, svg, PathBuilder } from "gpui-kit";
+import { View, div, svg, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, Button, Scrollbar } from "gpui-base";
 import * as fsp from "fs/promises";
 import { exec, theme, home, settings, checking, window as hostWindow } from "herdr";
 import { sample } from "./readings.js";
 import { createCleanup } from "./cleanup.js";
 import { createFsAdapter } from "./fs-adapter.js";
-import { donutPaths } from "./donut.js";
 import {
   memoryView, disksView, offerRows, toggleKey, selectableKeys, selectAllIn, selectionState, selectionsFor, planView,
-  resultSummary, freshnessLabel, trashView, trashPlanLine, summaryView, selectedLabel, cachesHeaderLabel, categoryCounts,
+  resultSummary, freshnessLabel, trashView, trashPlanLine, summaryView, selectedLabel, cleanupSummaryLabel, categoryCounts,
   activeFilter, filterChips, filterItems, visibleItems, filterState, largestKb, shareOf, CACHE_PREVIEW_COUNT,
-  trashHeaderLabel, initialSections, toggledSections, isOpen, reloadDue, keepSelection, offerErrorLines,
+  initialSections, toggledSections, isOpen, reloadDue, keepSelection, offerErrorLines,
   cachesPreviewEnabled, cleanEnabled, trashPreviewEnabled, emptyTrashEnabled, permissionDenied, FULL_DISK_ACCESS,
+  historyPoint, pushHistory, chartSlots, chartGuides, chartSegments, latestChartPoint, areaOutline, pointY, dotTop,
+  CHART_HEIGHT, DOT_SIZE,
 } from "./view.js";
 
 const REFRESH_MS = 3000;
 const FRESHNESS_TICK_MS = 1000;
 const CACHE_LIST_HEIGHT = 240;
+const GUIDE_LABEL_LIFT = 13;
+const AREA_OPACITY = 0.18;
 const MOD = "mods/polaris-machine-monitor-macOS";
 const MACOS_ONLY = "Machine reads macOS tools (vm_stat, memory_pressure, df, Trash), so it runs only on macOS.";
 const TRASH_WARNING = "Emptying the Trash is permanent: the files cannot be recovered after this. Finder empties the Trash on every connected volume too, not only the home Trash, and the size shown covers only the home Trash. macOS may ask for Automation permission the first time.";
@@ -64,15 +66,13 @@ export default class Machine extends View {
       "show-more": cx.focus_handle(),
       "trash-plan": cx.focus_handle(),
       "trash-empty": cx.focus_handle(),
-      "caches-toggle": cx.focus_handle(),
-      "trash-toggle": cx.focus_handle(),
-      "caches-help": cx.focus_handle(),
-      "trash-help": cx.focus_handle(),
-      "caches-help-close": cx.focus_handle(),
-      "trash-help-close": cx.focus_handle(),
+      "cleanup-toggle": cx.focus_handle(),
+      "cleanup-help": cx.focus_handle(),
+      "cleanup-help-close": cx.focus_handle(),
     };
     for (const key of FILTER_KEYS) this.handles[`filter-${key}`] = cx.focus_handle();
     this.sections = initialSections();
+    this.history = [];
     this.planRequest = 0;
     this.reading = null;
     this.readError = "";
@@ -124,6 +124,7 @@ export default class Machine extends View {
       try {
         this.reading = await sample(exec);
         this.readError = "";
+        this.history = pushHistory(this.history, historyPoint(this.reading.memory, this.reading.takenAt));
         this.updated.set_props({ takenAt: this.reading.takenAt });
       } catch (e) {
         this.readError = e.message;
@@ -134,15 +135,15 @@ export default class Machine extends View {
   }
 
   // Background reloads of Caches and Trash. Runs on the 3-second tick; the decision is reloadDue().
-  reloadIfDue(cx, { opened = null } = {}) {
+  reloadIfDue(cx, { opened = false } = {}) {
     if (!onMacos()) return;
     const busy = Boolean(this.plan || this.trashPlan || this.cleaning || this.emptying);
     const visible = hostWindow()?.visible !== false;
     const now = Date.now();
-    if (reloadDue({ now, loadedAt: this.offerLoadedAt, inFlight: this.offerLoading, busy, visible, opened: opened === "caches" })) {
+    if (reloadDue({ now, loadedAt: this.offerLoadedAt, inFlight: this.offerLoading, busy, visible, opened })) {
       this.loadOffer(cx);
     }
-    if (reloadDue({ now, loadedAt: this.trashLoadedAt, inFlight: this.trashLoading, busy, visible, opened: opened === "trash" })) {
+    if (reloadDue({ now, loadedAt: this.trashLoadedAt, inFlight: this.trashLoading, busy, visible, opened })) {
       this.loadTrash(cx);
     }
   }
@@ -215,11 +216,11 @@ export default class Machine extends View {
     cx.notify();
   }
 
-  // Changes the disclosure state and reloads that section when it opens. It runs no clean action:
-  // Preview and the clean actions still need their own press.
-  setSection(key, open, cx) {
-    this.sections = toggledSections(this.sections, key, open);
-    if (open) this.reloadIfDue(cx, { opened: key });
+  // Opens or closes the Cleanup section. Opening it reloads both lists at once. It runs no clean
+  // action: Preview and the clean actions still need their own press.
+  setCleanupOpen(open, cx) {
+    this.sections = toggledSections(this.sections, "cleanup", open);
+    if (open) this.reloadIfDue(cx, { opened: true });
     cx.notify();
   }
 
@@ -355,8 +356,10 @@ export default class Machine extends View {
       ]))
       .children(body.filter(Boolean));
 
-    // A card whose header is a disclosure button. The open state lives in this.sections, so the
-    // 3-second refresh keeps it. The closed body is not built at all. When macOS blocked a folder
+    const note = (text, color = t.dim) => div().text_size(11.5).whitespace_normal().text_color(color).child(text);
+
+    // The Cleanup section: a disclosure button in the header, and the body only while open. The open
+    // state lives in this.sections, so the 3-second refresh keeps it. When macOS blocked a folder
     // (denied), a ? button sits beside the header and opens the Full Disk Access box inside the card.
     const disclosure = (key, icon, title, summary, body, denied) => {
       const open = isOpen(this.sections, key);
@@ -367,12 +370,12 @@ export default class Machine extends View {
         .accessibility_label(`${title}, ${summary}, ${open ? "expanded" : "collapsed"}`)
         .flex_1().min_w(0).flex().items_center().gap(8).px(2).py(2).rounded(6).cursor_pointer()
         .hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.setSection(key, !open, cx))
+        .on_click((_e, cx) => this.setCleanupOpen(!open, cx))
         .children([
           icon,
           div().font_semibold().child(title),
           div().flex_1(),
-          div().text_size(12).text_color(t.muted).child(summary),
+          div().min_w(0).truncate().text_size(12).text_color(t.muted).child(summary),
           div().flex_none().w(12).text_color(t.muted).child(open ? "▾" : "▸"),
         ]);
       const helpButton = denied && h_flex().id(`${key}-help`).size(20).flex_none().items_center().justify_center().rounded(10)
@@ -406,45 +409,69 @@ export default class Machine extends View {
         .children([helpBox, ...(open ? body : [])].filter(Boolean));
     };
 
-    const note = (text, color = t.dim) => div().text_size(11.5).whitespace_normal().text_color(color).child(text);
-
     // Memory
 
     const mem = this.reading ? memoryView(this.reading.memory) : null;
-    const ring = (paths) => div().relative().size(96).flex_none()
-      .children(paths.map((p) => globalThis.window.paint_path(PathBuilder.fill().add_polygon(p.points, true).build(), t[p.tone])
-        .absolute().top(0).left(0).size_full()))
-      .child(v_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
-        .child(div().font_family(mono).font_semibold().text_size(13.5).child(mem.inUseLabel))
-        .child(div().text_size(10.5).text_color(t.dim).child("in use")));
-    const legendRow = (r) => h_flex().id(`mem-${r.key}`).items_center().gap(8).text_size(12)
-      .child(div().size(8).rounded(2).flex_none().bg(t[r.tone]))
-      .child(div().flex_1().min_w(0).text_color(t.muted).child(r.label))
-      .child(div().font_family(mono).text_color(t.foreground).child(r.value));
-    const pressureBlock = (p) => v_flex().gap(6).children([
-      h_flex().items_center().gap(7).children([
-        div().size(8).rounded(4).flex_none().bg(t[p.tone]),
-        div().flex_1().text_color(t.muted).child("Memory pressure"),
-        div().font_semibold().text_color(t[p.tone]).child(p.word),
+    const pressureRow = (p) => v_flex().gap(4).children([
+      h_flex().items_center().gap(8).children([
+        div().flex_1().min_w(0).text_color(t.muted).child("Memory pressure"),
+        div().flex_none().px(7).py(1).rounded(4).border_1().border_color(t[p.tone])
+          .text_size(11).font_semibold().text_color(t[p.tone]).child(p.word),
       ]),
-      v_flex().gap(4).children([
-        h_flex().relative().h(6).children([
-          ...p.levels.map((l) => div().flex_1().h_full().bg(t[l.tone]).opacity(l.current ? 1 : 0.3)),
-          div().absolute().top(-3).left(`${(p.markerFraction * 100).toFixed(2)}%`).w(2).h(12).rounded(1).bg(t.foreground),
+      p.derived && note("Estimated from memory in use: memory_pressure gave no reading.", t.muted),
+    ].filter(Boolean));
+
+    // The pressure history: a line of the last 3 minutes with a filled area down to the bottom of the
+    // plot. Each stretch takes its level's colour. The dashed guides sit at readings.js's thresholds,
+    // their labels inside the plot above each guide; the dot marks the latest reading. Lines, areas and
+    // guides are gpui-kit paths; the labels and the dot are plain elements.
+    const historyChart = (history) => {
+      const slots = chartSlots(history);
+      const segments = chartSegments(slots);
+      const latest = latestChartPoint(slots);
+      const plotted = segments.filter((s) => s.points.length > 1);
+      const area = plotted.map((s) => globalThis.window.paint_path(
+        PathBuilder.fill().add_polygon(areaOutline(s.points).map((p) => [`${p.x}%`, p.y]), true).build(),
+        Background.solid(t[s.tone]).opacity(AREA_OPACITY)).absolute().top(0).left(0).size_full());
+      const line = plotted.map((s) => globalThis.window.paint_path(
+        PathBuilder.stroke(2).add_polygon(s.points.map((p) => [`${p.x}%`, p.y]), false).build(),
+        t[s.tone]).absolute().top(0).left(0).size_full());
+      const guides = chartGuides().map((g) => globalThis.window.paint_path(
+        PathBuilder.stroke(1).dash_array([4, 3]).add_polygon([["0%", pointY(g.percent)], ["100%", pointY(g.percent)]], false).build(),
+        t[g.tone]).absolute().top(0).left(0).size_full());
+      const guideLabels = chartGuides().map((g) => div().absolute().left(6).top(pointY(g.percent) - GUIDE_LABEL_LIFT)
+        .text_size(10).font_family(mono).text_color(t.dim).child(g.label));
+      const dot = latest && div().absolute().right(0).top(dotTop(latest.y)).size(DOT_SIZE).rounded_full().bg(t[latest.tone]);
+      const empty = history.length === 0 && div().absolute().inset_0().flex().items_center().justify_center()
+        .text_size(11).text_color(t.dim).child("Collecting readings…");
+      return v_flex().gap(4).children([
+        div().relative().w_full().h(CHART_HEIGHT).children([...area, ...guides, ...line, ...guideLabels, dot, empty].filter(Boolean)),
+        h_flex().justify_between().text_size(10.5).text_color(t.dim).children([
+          div().child("3 min ago"),
+          div().child(latest ? "now" : ""),
         ]),
-        h_flex().children(p.levels.map((l) => div().flex_1().text_center().text_size(10.5)
-          .text_color(l.current ? t.foreground : t.dim).when(l.current, (el) => el.font_semibold()).child(l.word))),
-        p.derived && note("Estimated from memory in use: memory_pressure gave no reading.", t.muted),
-      ].filter(Boolean)),
+      ]);
+    };
+
+    const stackBar = (stack) => h_flex().h(8).rounded(4).overflow_hidden().bg(t.border).children(stack.map((part) =>
+      div().h_full().w(`${(part.fraction * 100).toFixed(1)}%`).bg(t[part.tone])));
+
+    const legendRow = (r) => h_flex().id(`mem-${r.key}`).items_center().gap(8).text_size(12)
+      .child(r.tone ? div().size(8).rounded(2).flex_none().bg(t[r.tone]) : div().size(8).flex_none())
+      .child(div().flex_1().min_w(0).text_color(r.headline ? t.foreground : t.muted).when(r.headline, (el) => el.font_semibold()).child(r.label))
+      .child(div().flex_none().font_family(mono).text_color(t.foreground).when(r.headline, (el) => el.font_semibold()).child(r.value));
+    const legendBlock = (m) => h_flex().items_stretch().gap(12).children([
+      v_flex().flex_1().min_w(0).gap(5).children(m.legendLeft.map(legendRow)),
+      div().w(1).flex_none().bg(t.border),
+      v_flex().flex_1().min_w(0).gap(5).children(m.legendRight.map(legendRow)),
     ]);
+
     const memoryBody = mem
       ? [
-        h_flex().items_center().gap(14).children([
-          ring(donutPaths(mem.ring)),
-          v_flex().flex_1().min_w(0).gap(5).children(mem.legend.map(legendRow)),
-        ]),
-        div().h(1).bg(t.border),
-        pressureBlock(mem.pressure),
+        pressureRow(mem.pressure),
+        historyChart(this.history),
+        stackBar(mem.stack),
+        legendBlock(mem),
       ]
       : [note(this.readError || "Reading memory…", this.readError ? t.ansi1 : t.dim)];
     const memoryCard = card(svg(`${MOD}/memory.svg`).size(14).flex_none().text_color(t.accent), "Memory",
@@ -471,7 +498,7 @@ export default class Machine extends View {
       div().text_size(12).text_color(t.muted)
         .child(this.reading ? `${disks.length} volume${disks.length === 1 ? "" : "s"}` : ""), diskBody);
 
-    // Cleanup: summary, then the Caches card
+    // Cleanup: one section with the summary, the Caches list and footer, then the Trash
 
     const { items: offerItems, filter, inView } = this.currentView();
     const counts = categoryCounts(offerItems);
@@ -482,7 +509,7 @@ export default class Machine extends View {
     const viewSelectable = selectableKeys(inView);
     const summary = summaryView(offerItems, this.selected, this.trash ?? null);
 
-    const summaryCard = v_flex().flex_none().gap(10).p(12).rounded(10).border_1().border_color(t.border).bg(t.raised).children([
+    const summaryBlock = v_flex().flex_none().gap(8).p(10).rounded(8).border_1().border_color(t.border).bg(t.background).children([
       h_flex().items_center().gap(8).children([
         div().font_family(mono).font_semibold().text_size(20).child(summary.totalLabel),
         div().text_size(11.5).text_color(t.muted).child(summary.caption),
@@ -577,32 +604,8 @@ export default class Machine extends View {
       button("plan", "Preview", (cx) => this.makePlan(cx), !previewable),
       button("clean", this.cleaning ? "Cleaning…" : "Clean up", (cx) => this.clean(cx), !cleanable, "primary"),
     ]);
-    const stackIcon = v_flex().size(14).flex_none().justify_between().children([0, 1, 2].map(() => div().w(14).h(3).rounded(1).bg(t.accent)));
-    const cachesSummary = this.offer ? cachesHeaderLabel(offerItems) : "";
-    const cachesDenied = permissionDenied([
-      ...(this.offer?.errors ?? []).map((e) => e.error),
-      ...offerItems.map((item) => item.error),
-      this.offerError,
-    ]);
-    const cleanupCard = disclosure("caches", stackIcon, "Caches", cachesSummary, [
-      this.offerError && note(this.offerError, t.ansi1),
-      ...this.offerErrors.map((line) => note(line, t.ansi1)),
-      this.offer === null && !this.offerError && note("Looking for caches…"),
-      this.offer && !hasRows && note("No caches found to clean."),
-      hasRows && chipRow,
-      // The documented pattern for a list that scrolls alone (gpui-kit.d.ts, Scrollbar): a box with a
-      // fixed height, the scroll area inside it, and a bar paired by id. overflow_y_scrollbar() would
-      // wrap the list and keep its size off this box.
-      hasRows && v_flex().relative().flex_none().h(CACHE_LIST_HEIGHT)
-        .child(v_flex().id("cache-list").size_full().overflow_y_scroll().pr(8).gap(2).children(rows.map(pickRow)))
-        .child(Scrollbar.vertical("cache-list").absolute().inset_0()),
-      hasRows && showMore,
-      hasRows && footerRow,
-      planBlock(),
-      resultBlock(),
-    ], cachesDenied);
 
-    // Trash
+    // Trash, inside the Cleanup section. Its own Preview and Empty Trash, as before.
 
     const trashInfo = trashView(this.trash ?? null);
     const trashPreviewable = trashPreviewEnabled({ trash: this.trash ?? null, emptying: this.emptying });
@@ -623,15 +626,16 @@ export default class Machine extends View {
         div().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(ok ? "Trash emptied" : this.trashResult.error),
       ]);
     };
-    const trashBody = [
+    const trashBlock = v_flex().flex_none().gap(8).children([
+      div().font_semibold().text_size(12).child("Trash"),
       this.trashError && note(this.trashError, t.ansi1),
       h_flex().items_center().gap(8).children([
         div().font_family(mono).font_semibold().text_size(20).child(this.trash === undefined ? "…" : trashInfo.sizeLabel),
         div().text_size(11.5).text_color(t.muted).child("freed when emptied"),
       ]),
-      note("Home Trash only. Finder also empties the Trash on every connected volume.", t.dim),
       div().p(9).rounded(8).border_1().border_color(t.border).bg(t.background).text_size(11.5).text_color(t.muted)
         .whitespace_normal().child("Moving items to the Trash doesn't free space until you empty it."),
+      note("Home Trash only. Finder also empties the Trash on every connected volume.", t.dim),
       h_flex().flex_none().gap(8).items_center().children([
         button("trash-plan", "Preview", (cx) => this.planTrash(cx), !trashPreviewable),
         button("trash-empty", this.emptying ? "Emptying…" : "Empty Trash…", (cx) => this.emptyTrash(cx),
@@ -639,10 +643,37 @@ export default class Machine extends View {
       ]),
       trashPlanBlock(),
       trashResultLine(),
+    ].filter(Boolean));
+
+    const cachesErrors = [
+      ...(this.offer?.errors ?? []).map((e) => e.error),
+      ...offerItems.map((item) => item.error),
+      this.offerError,
+      this.trashError,
     ];
-    const trashSummary = this.trash === undefined ? "" : trashHeaderLabel(this.trash);
-    const trashCard = disclosure("trash", svg(`${MOD}/trash.svg`).size(14).flex_none().text_color(t.accent), "Trash", trashSummary, trashBody,
-      permissionDenied([this.trashError]));
+    const cleanupDenied = permissionDenied(cachesErrors);
+    const cleanupSummary = this.offer ? cleanupSummaryLabel(offerItems, this.trash ?? null) : "";
+    const stackIcon = v_flex().size(14).flex_none().justify_between().children([0, 1, 2].map(() => div().w(14).h(3).rounded(1).bg(t.accent)));
+    const cleanupCard = disclosure("cleanup", stackIcon, "Cleanup", cleanupSummary, [
+      summaryBlock,
+      this.offerError && note(this.offerError, t.ansi1),
+      ...this.offerErrors.map((line) => note(line, t.ansi1)),
+      this.offer === null && !this.offerError && note("Looking for caches…"),
+      this.offer && !hasRows && note("No caches found to clean."),
+      hasRows && chipRow,
+      // The documented pattern for a list that scrolls alone (gpui-kit.d.ts, Scrollbar): a box with a
+      // fixed height, the scroll area inside it, and a bar paired by id. overflow_y_scrollbar() would
+      // wrap the list and keep its size off this box.
+      hasRows && v_flex().relative().flex_none().h(CACHE_LIST_HEIGHT)
+        .child(v_flex().id("cache-list").size_full().overflow_y_scroll().pr(8).gap(2).children(rows.map(pickRow)))
+        .child(Scrollbar.vertical("cache-list").absolute().inset_0()),
+      hasRows && showMore,
+      hasRows && footerRow,
+      planBlock(),
+      resultBlock(),
+      div().h(1).bg(t.border),
+      trashBlock,
+    ], cleanupDenied);
 
     const footer = h_flex().flex_none().items_center().justify_between().text_size(10.5).text_color(t.dim)
       .child(div().font_family(mono).child("vm_stat · df · memory_pressure"))
@@ -662,9 +693,7 @@ export default class Machine extends View {
       ]))
       .child(memoryCard)
       .child(diskCard)
-      .child(summaryCard)
       .child(cleanupCard)
-      .child(trashCard)
       .child(footer);
   }
 }

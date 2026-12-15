@@ -18,7 +18,10 @@ const VM_COUNTS = {
   compressor: "Pages occupied by compressor",
   fileBacked: "File-backed pages",
 };
+const VM_ANONYMOUS = "Anonymous pages";
 const MEMORY_PRESSURE_FREE = /System-wide memory free percentage:\s*(\d+)%/;
+const SWAP_USED = /used\s*=\s*(\d+(?:\.\d+)?)([KMG])/;
+const SWAP_UNIT_BYTES = { K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
 // Absolute paths, so a PATH entry cannot replace the tool.
 const VM_STAT = "/usr/bin/vm_stat";
 const SYSCTL = "/usr/sbin/sysctl";
@@ -71,17 +74,33 @@ export function parseDf(stdout) {
   return volumes;
 }
 
+function countOf(text, label) {
+  const line = new RegExp(`^${label}:\\s+(\\d+)\\.?\\s*$`, "m").exec(text);
+  return line ? Number(line[1]) : null;
+}
+
 export function parseVmStat(stdout) {
   const text = String(stdout);
   const size = VM_PAGE_SIZE.exec(text.split(/\r?\n/, 1)[0]);
   if (!size) throw new Error("unexpected vm_stat output: missing page size on the first line");
+  const pageSize = Number(size[1]);
+  if (!Number.isSafeInteger(pageSize) || pageSize <= 0) {
+    throw new Error("unexpected vm_stat output: page size must be a positive integer");
+  }
   const counts = {};
   for (const [key, label] of Object.entries(VM_COUNTS)) {
-    const line = new RegExp(`^${label}:\\s+(\\d+)\\.?\\s*$`, "m").exec(text);
-    if (!line) throw new Error(`unexpected vm_stat output: missing "${label}"`);
-    counts[key] = Number(line[1]);
+    const value = countOf(text, label);
+    if (value === null) throw new Error(`unexpected vm_stat output: missing "${label}"`);
+    counts[key] = value;
   }
-  return { pageSize: Number(size[1]), ...counts };
+  return { pageSize, ...counts, anonymous: countOf(text, VM_ANONYMOUS) };
+}
+
+export function parseSwapUsage(stdout) {
+  const text = String(stdout ?? "");
+  const match = SWAP_USED.exec(text);
+  if (!match) throw new Error(`unexpected sysctl -n vm.swapusage output: "${text.trim()}"`);
+  return Math.round(Number(match[1]) * SWAP_UNIT_BYTES[match[2]]);
 }
 
 export function parseMemTotal(stdout) {
@@ -100,19 +119,24 @@ export function parseMemoryPressure(stdout) {
   return free <= 100 ? free : null;
 }
 
-export function memoryFigures({ vmStat, memsize }) {
+// App = anonymous pages (Activity Monitor); without that vm_stat line, the pages that are not file-backed.
+export function memoryFigures({ vmStat, memsize, swapUsedBytes }) {
   const page = vmStat.pageSize;
   const totalBytes = memsize;
+  const appPages = vmStat.anonymous ?? vmStat.active + vmStat.inactive + vmStat.speculative - vmStat.fileBacked;
+  if (appPages < 0) {
+    throw new Error("unexpected vm_stat output: App memory is negative (active + inactive + speculative - File-backed pages)");
+  }
+  const appBytes = appPages * page;
   const wiredBytes = vmStat.wiredDown * page;
-  const activeBytes = vmStat.active * page;
   const compressedBytes = vmStat.compressor * page;
   const cachedBytes = vmStat.fileBacked * page;
   const freeBytes = (vmStat.free + vmStat.speculative) * page;
-  const inUseBytes = wiredBytes + activeBytes + compressedBytes;
-  if (!(totalBytes > 0) || inUseBytes > totalBytes) {
-    throw new Error("unexpected memory figures: in-use pages exceed total memory");
+  const usedBytes = appBytes + wiredBytes + compressedBytes;
+  if (!(totalBytes > 0) || usedBytes > totalBytes) {
+    throw new Error("unexpected memory figures: used memory exceeds total memory");
   }
-  return { totalBytes, wiredBytes, activeBytes, compressedBytes, cachedBytes, freeBytes, inUseBytes };
+  return { totalBytes, usedBytes, appBytes, wiredBytes, compressedBytes, cachedBytes, freeBytes, swapUsedBytes };
 }
 
 export function pressureLevel(percentUsed) {
@@ -122,10 +146,14 @@ export function pressureLevel(percentUsed) {
   return "ok";
 }
 
-export function resolvePressure(memory, memoryPressureStdout) {
+export function resolvePressure(memory, memoryPressureStdout, failureReason = null) {
   const freePercent = parseMemoryPressure(memoryPressureStdout);
-  if (freePercent !== null) return { level: pressureLevel(100 - freePercent), source: "memory_pressure" };
-  return { level: pressureLevel((memory.inUseBytes / memory.totalBytes) * 100), source: "derived" };
+  if (freePercent !== null) {
+    const percent = 100 - freePercent;
+    return { level: pressureLevel(percent), source: "memory_pressure", percent };
+  }
+  const percent = (memory.usedBytes / memory.totalBytes) * 100;
+  return { level: pressureLevel(percent), source: "derived", percent, reason: failureReason ?? "unparseable output" };
 }
 
 async function output(run, label, command, args) {
@@ -143,23 +171,31 @@ async function output(run, label, command, args) {
 }
 
 // memory_pressure is optional: when it fails to run or exits non-zero, the level is derived from the
-// page counts and reported with source "derived".
+// page counts and reported with source "derived" and the reason it was not used.
 async function pressureOutput(run) {
+  let result;
   try {
-    return await output(run, "memory_pressure", MEMORY_PRESSURE, []);
+    result = await run(MEMORY_PRESSURE, []);
   } catch {
-    return null;
+    return { stdout: null, reason: "memory_pressure could not run" };
   }
+  if (result?.code !== 0) return { stdout: null, reason: `memory_pressure exited ${result?.code}` };
+  return { stdout: String(result.stdout ?? ""), reason: null };
 }
 
 export async function sample(run) {
-  const [vmText, memText, pressureText, dfText] = await Promise.all([
+  const [vmText, memText, swapText, pressure, dfText] = await Promise.all([
     output(run, "vm_stat", VM_STAT, []),
     output(run, "sysctl -n hw.memsize", SYSCTL, ["-n", "hw.memsize"]),
+    output(run, "sysctl -n vm.swapusage", SYSCTL, ["-n", "vm.swapusage"]),
     pressureOutput(run),
     output(run, "df -k -l", DF, ["-k", "-l"]),
   ]);
-  const figures = memoryFigures({ vmStat: parseVmStat(vmText), memsize: parseMemTotal(memText) });
-  const memory = { ...figures, pressure: resolvePressure(figures, pressureText) };
+  const figures = memoryFigures({
+    vmStat: parseVmStat(vmText),
+    memsize: parseMemTotal(memText),
+    swapUsedBytes: parseSwapUsage(swapText),
+  });
+  const memory = { ...figures, pressure: resolvePressure(figures, pressure.stdout, pressure.reason) };
   return { memory, disks: parseDf(dfText), takenAt: Date.now() };
 }

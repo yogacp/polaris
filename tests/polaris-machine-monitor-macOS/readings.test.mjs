@@ -6,6 +6,7 @@ import {
   parseDf,
   parseMemTotal,
   parseMemoryPressure,
+  parseSwapUsage,
   parseVmStat,
   pressureLevel,
   resolvePressure,
@@ -61,6 +62,10 @@ Swapouts:                                     900523.
 
 const MEMSIZE_SAMPLE = "17179869184\n";
 
+const SWAP_SAMPLE = "total = 3072.00M  used = 2507.06M  free = 564.94M  (encrypted)\n";
+const SWAP_GIGABYTE_SAMPLE = "total = 4096.00M  used = 2.46G  free = 1.54G  (encrypted)\n";
+const SWAP_KILOBYTE_SAMPLE = "total = 0.00M  used = 512.00K  free = 0.00M  (encrypted)\n";
+
 const MEMORY_PRESSURE_SAMPLE = `The system has 17179869184 (1048576 pages with a page size of 16384).
 
 Stats:
@@ -91,16 +96,24 @@ Pageouts: 182942
 System-wide memory free percentage: 51%
 `;
 
+const PAGE = 16384;
 const REAL_VM = parseVmStat(VM_STAT_SAMPLE);
 const REAL_MEMSIZE = parseMemTotal(MEMSIZE_SAMPLE);
-const REAL_FIGURES = memoryFigures({ vmStat: REAL_VM, memsize: REAL_MEMSIZE });
+const REAL_SWAP = parseSwapUsage(SWAP_SAMPLE);
+
+function figuresFrom(vmStat) {
+  return memoryFigures({ vmStat, memsize: REAL_MEMSIZE, swapUsedBytes: REAL_SWAP });
+}
+
+const REAL_FIGURES = figuresFrom(REAL_VM);
 
 const VM_KEY = "/usr/bin/vm_stat";
 const MEM_KEY = "/usr/sbin/sysctl -n hw.memsize";
+const SWAP_KEY = "/usr/sbin/sysctl -n vm.swapusage";
 const PRESSURE_KEY = "/usr/bin/memory_pressure";
 const DF_KEY = "/bin/df -k -l";
 
-const COMMAND_KEYS = [VM_KEY, MEM_KEY, PRESSURE_KEY, DF_KEY];
+const COMMAND_KEYS = [VM_KEY, MEM_KEY, SWAP_KEY, PRESSURE_KEY, DF_KEY];
 
 function dfWith(...rows) {
   return `${DF_HEADER}\n${rows.join("\n")}\n`;
@@ -120,6 +133,7 @@ function okResults() {
   return {
     [VM_KEY]: { code: 0, stdout: VM_STAT_SAMPLE, stderr: "" },
     [MEM_KEY]: { code: 0, stdout: MEMSIZE_SAMPLE, stderr: "" },
+    [SWAP_KEY]: { code: 0, stdout: SWAP_SAMPLE, stderr: "" },
     [PRESSURE_KEY]: { code: 0, stdout: MEMORY_PRESSURE_SAMPLE, stderr: "" },
     [DF_KEY]: { code: 0, stdout: DF_SAMPLE, stderr: "" },
   };
@@ -225,7 +239,7 @@ test("THRESHOLDS holds the pressure bands and the low-space line", () => {
   assert.deepEqual(THRESHOLDS, { pressure: { high: 85, critical: 95 }, lowSpaceFreePercent: 10 });
 });
 
-test("parseVmStat reads the page size and every count the memory figures use", () => {
+test("parseVmStat reads the page size, the anonymous pages, and every count the memory figures use", () => {
   assert.deepEqual(REAL_VM, {
     pageSize: 16384,
     free: 9825,
@@ -235,7 +249,13 @@ test("parseVmStat reads the page size and every count the memory figures use", (
     wiredDown: 128397,
     compressor: 315851,
     fileBacked: 176677,
+    anonymous: 381036,
   });
+});
+
+test("parseVmStat returns anonymous null when this vm_stat has no Anonymous pages line", () => {
+  const without = VM_STAT_SAMPLE.replace(/^Anonymous pages:.*\n/m, "");
+  assert.equal(parseVmStat(without).anonymous, null);
 });
 
 test("parseVmStat names the missing Pages line", () => {
@@ -258,6 +278,11 @@ test("parseVmStat keeps a page size other than 16384", () => {
   assert.equal(parseVmStat(intel).pageSize, 4096);
 });
 
+test("parseVmStat rejects a page size of 0 instead of returning zero memory figures", () => {
+  const zero = VM_STAT_SAMPLE.replace("page size of 16384 bytes", "page size of 0 bytes");
+  assert.throws(() => parseVmStat(zero), /unexpected vm_stat output: page size must be a positive integer/);
+});
+
 test("parseMemTotal returns the byte count from sysctl", () => {
   assert.equal(REAL_MEMSIZE, 17179869184);
   assert.equal(parseMemTotal("8589934592"), 8589934592);
@@ -269,34 +294,81 @@ test("parseMemTotal rejects anything that is not a positive integer", () => {
   assert.throws(() => parseMemTotal("1.5e10\n"), /unexpected sysctl -n hw.memsize output/);
 });
 
-test("memoryFigures maps vm_stat pages to the donut breakdown in bytes", () => {
-  const page = 16384;
+test("parseSwapUsage reads the used value in M from this Mac's vm.swapusage", () => {
+  assert.equal(REAL_SWAP, Math.round(2507.06 * 1024 ** 2));
+});
+
+test("parseSwapUsage reads the used value in G", () => {
+  assert.equal(parseSwapUsage(SWAP_GIGABYTE_SAMPLE), Math.round(2.46 * 1024 ** 3));
+});
+
+test("parseSwapUsage reads the used value in K", () => {
+  assert.equal(parseSwapUsage(SWAP_KILOBYTE_SAMPLE), 512 * 1024);
+});
+
+test("parseSwapUsage reads a zero used value as 0", () => {
+  assert.equal(parseSwapUsage("total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)\n"), 0);
+});
+
+test("parseSwapUsage rejects output without a used value", () => {
+  assert.throws(() => parseSwapUsage("garbage\n"), /unexpected sysctl -n vm.swapusage output: "garbage"/);
+});
+
+test("memoryFigures App memory is the anonymous pages times the page size", () => {
+  assert.equal(REAL_FIGURES.appBytes, 381036 * PAGE);
+});
+
+test("memoryFigures App memory falls back to active + inactive + speculative - file-backed when there is no Anonymous pages line", () => {
+  const noAnon = parseVmStat(VM_STAT_SAMPLE.replace(/^Anonymous pages:.*\n/m, ""));
+  assert.equal(figuresFrom(noAnon).appBytes, (278997 + 273912 + 4804 - 176677) * PAGE);
+});
+
+test("memoryFigures rejects a derived App memory that is negative, naming vm_stat", () => {
+  const noAnon = { ...REAL_VM, anonymous: null, active: 100, inactive: 100, speculative: 0, fileBacked: 250 };
+  assert.throws(() => figuresFrom(noAnon), /unexpected vm_stat output: App memory is negative/);
+});
+
+test("sample rejects with the vm_stat message when the derived App memory is negative", async () => {
+  const negativeVm = VM_STAT_SAMPLE.replace(/^Anonymous pages:.*\n/m, "")
+    .replace(/^Pages active:.*$/m, "Pages active: 0.")
+    .replace(/^Pages inactive:.*$/m, "Pages inactive: 0.")
+    .replace(/^Pages speculative:.*$/m, "Pages speculative: 0.")
+    .replace(/^File-backed pages:.*$/m, "File-backed pages: 250.");
+  const results = okResults();
+  results[VM_KEY] = { code: 0, stdout: negativeVm, stderr: "" };
+  await assert.rejects(sample(stubRun(results).run), /unexpected vm_stat output: App memory is negative/);
+});
+
+test("memoryFigures maps vm_stat pages and swap to the memory figures in bytes", () => {
   assert.deepEqual(REAL_FIGURES, {
     totalBytes: 17179869184,
-    wiredBytes: 128397 * page,
-    activeBytes: 278997 * page,
-    compressedBytes: 315851 * page,
-    cachedBytes: 176677 * page,
-    freeBytes: (9825 + 4804) * page,
-    inUseBytes: (128397 + 278997 + 315851) * page,
+    usedBytes: (381036 + 128397 + 315851) * PAGE,
+    appBytes: 381036 * PAGE,
+    wiredBytes: 128397 * PAGE,
+    compressedBytes: 315851 * PAGE,
+    cachedBytes: 176677 * PAGE,
+    freeBytes: (9825 + 4804) * PAGE,
+    swapUsedBytes: REAL_SWAP,
   });
 });
 
-test("memoryFigures in use is wired + active + compressed, not total minus free", () => {
-  const { inUseBytes, totalBytes, freeBytes } = REAL_FIGURES;
-  assert.equal(inUseBytes, REAL_FIGURES.wiredBytes + REAL_FIGURES.activeBytes + REAL_FIGURES.compressedBytes);
-  assert.notEqual(inUseBytes, totalBytes - freeBytes);
-});
-
-test("memoryFigures uses the page size from vm_stat", () => {
+test("memoryFigures maps every field from vm_stat at page size 4096", () => {
   const intel = parseVmStat(VM_STAT_SAMPLE.replace("16384 bytes", "4096 bytes"));
-  const figures = memoryFigures({ vmStat: intel, memsize: REAL_MEMSIZE });
-  assert.equal(figures.freeBytes, (9825 + 4804) * 4096);
+  assert.deepEqual(figuresFrom(intel), {
+    totalBytes: 17179869184,
+    usedBytes: (381036 + 128397 + 315851) * 4096,
+    appBytes: 381036 * 4096,
+    wiredBytes: 128397 * 4096,
+    compressedBytes: 315851 * 4096,
+    cachedBytes: 176677 * 4096,
+    freeBytes: (9825 + 4804) * 4096,
+    swapUsedBytes: REAL_SWAP,
+  });
 });
 
-test("memoryFigures rejects in-use pages that exceed total memory", () => {
+test("memoryFigures rejects used memory that exceeds total memory", () => {
   const tiny = { ...REAL_VM, wiredDown: 10_000_000 };
-  assert.throws(() => memoryFigures({ vmStat: tiny, memsize: REAL_MEMSIZE }), /in-use pages exceed total memory/);
+  assert.throws(() => figuresFrom(tiny), /unexpected memory figures: used memory exceeds total memory/);
 });
 
 test("parseMemoryPressure reads the system-wide free percentage", () => {
@@ -326,30 +398,49 @@ test("pressureLevel rejects a non-finite value instead of returning ok", () => {
   assert.throws(() => pressureLevel(Number.NaN), /unexpected percentUsed/);
 });
 
-test("resolvePressure uses memory_pressure's free percentage and reports source memory_pressure", () => {
-  assert.deepEqual(resolvePressure(REAL_FIGURES, MEMORY_PRESSURE_SAMPLE), { level: "ok", source: "memory_pressure" });
+test("pressure.percent is 100 minus memory_pressure's free percentage (51% free gives 49)", () => {
+  assert.deepEqual(resolvePressure(REAL_FIGURES, MEMORY_PRESSURE_SAMPLE), { level: "ok", source: "memory_pressure", percent: 49 });
   const tight = MEMORY_PRESSURE_SAMPLE.replace("51%", "4%");
-  assert.deepEqual(resolvePressure(REAL_FIGURES, tight), { level: "critical", source: "memory_pressure" });
+  assert.deepEqual(resolvePressure(REAL_FIGURES, tight), { level: "critical", source: "memory_pressure", percent: 96 });
 });
 
-test("resolvePressure derives from inUse / total and reports source derived when memory_pressure is unparseable", () => {
-  const expected = (REAL_FIGURES.inUseBytes / REAL_FIGURES.totalBytes) * 100;
-  assert.equal(pressureLevel(expected), "ok");
-  assert.deepEqual(resolvePressure(REAL_FIGURES, "garbage"), { level: "ok", source: "derived" });
+test("resolvePressure derives percent as used / total x 100, unrounded, when memory_pressure is unparseable", () => {
+  const percent = (REAL_FIGURES.usedBytes / REAL_FIGURES.totalBytes) * 100;
+  assert.deepEqual(resolvePressure(REAL_FIGURES, "garbage"), {
+    level: "ok",
+    source: "derived",
+    percent,
+    reason: "unparseable output",
+  });
+  assert.notEqual(percent, Math.round(percent));
+});
+
+test("resolvePressure reports the failure reason it is given when memory_pressure did not run", () => {
+  const percent = (REAL_FIGURES.usedBytes / REAL_FIGURES.totalBytes) * 100;
+  assert.deepEqual(resolvePressure(REAL_FIGURES, null, "memory_pressure exited 1"), {
+    level: "ok",
+    source: "derived",
+    percent,
+    reason: "memory_pressure exited 1",
+  });
 });
 
 test("a memory_pressure free percentage above 100 is ignored and the derived level is used", () => {
   assert.equal(parseMemoryPressure("System-wide memory free percentage: 101%"), null);
-  assert.deepEqual(resolvePressure(REAL_FIGURES, "System-wide memory free percentage: 101%"), { level: "ok", source: "derived" });
+  assert.deepEqual(resolvePressure(REAL_FIGURES, "System-wide memory free percentage: 101%"), {
+    level: "ok",
+    source: "derived",
+    percent: (REAL_FIGURES.usedBytes / REAL_FIGURES.totalBytes) * 100,
+    reason: "unparseable output",
+  });
 });
 
-test("a derived level above 85% in use is high, and the memory_pressure line is not needed", () => {
-  const busyVm = { ...REAL_VM, wiredDown: 300_000, active: 500_000, compressor: 143_718 };
-  const busy = memoryFigures({ vmStat: busyVm, memsize: REAL_MEMSIZE });
-  const percentUsed = (busy.inUseBytes / busy.totalBytes) * 100;
-  assert.ok(percentUsed > 85 && percentUsed < 95);
-  assert.deepEqual(resolvePressure(busy, null), { level: "high", source: "derived" });
-  assert.deepEqual(resolvePressure(busy, "garbage"), { level: "high", source: "derived" });
+test("a derived level above 85% used is high, and the memory_pressure line is not needed", () => {
+  const busy = figuresFrom({ ...REAL_VM, anonymous: 500_000, wiredDown: 300_000, compressor: 143_718 });
+  const percent = (busy.usedBytes / busy.totalBytes) * 100;
+  assert.ok(percent > 85 && percent < 95);
+  assert.deepEqual(resolvePressure(busy, null), { level: "high", source: "derived", percent, reason: "unparseable output" });
+  assert.deepEqual(resolvePressure(busy, "garbage"), { level: "high", source: "derived", percent, reason: "unparseable output" });
 });
 
 test("sample combines the commands into memory, disks, and takenAt", async () => {
@@ -359,7 +450,7 @@ test("sample combines the commands into memory, disks, and takenAt", async () =>
   const after = Date.now();
 
   assert.deepEqual(calls, COMMAND_KEYS);
-  assert.deepEqual(reading.memory, { ...REAL_FIGURES, pressure: { level: "ok", source: "memory_pressure" } });
+  assert.deepEqual(reading.memory, { ...REAL_FIGURES, pressure: { level: "ok", source: "memory_pressure", percent: 49 } });
   assert.deepEqual(reading.disks.map((d) => d.mount), ["/"]);
   assert.ok(reading.takenAt >= before && reading.takenAt <= after);
 });
@@ -367,6 +458,7 @@ test("sample combines the commands into memory, disks, and takenAt", async () =>
 const LABELED_KEYS = [
   [VM_KEY, "vm_stat"],
   [MEM_KEY, "sysctl -n hw.memsize"],
+  [SWAP_KEY, "sysctl -n vm.swapusage"],
   [DF_KEY, "df -k -l"],
 ];
 
@@ -385,7 +477,13 @@ test("sample falls back to the derived level when memory_pressure exits non-zero
   const results = okResults();
   results[PRESSURE_KEY] = { code: 1, stdout: "", stderr: "boom" };
   const reading = await sample(stubRun(results).run);
-  assert.deepEqual(reading.memory.pressure, { level: "ok", source: "derived" });
+  const usedPercent = (825284 * 16384 / 17179869184) * 100;
+  assert.deepEqual(reading.memory.pressure, {
+    level: "ok",
+    source: "derived",
+    percent: usedPercent,
+    reason: "memory_pressure exited 1",
+  });
   assert.deepEqual(reading.disks.map((d) => d.mount), ["/"]);
 });
 
@@ -396,13 +494,26 @@ test("sample falls back to the derived level when memory_pressure cannot be star
     return base(command, args);
   };
   const reading = await sample(run);
-  assert.deepEqual(reading.memory.pressure, { level: "ok", source: "derived" });
+  assert.equal(reading.memory.pressure.source, "derived");
+  assert.equal(reading.memory.pressure.reason, "memory_pressure could not run");
+});
+
+test("sample rejects with the page-size message and returns no figures when vm_stat reports page size 0", async () => {
+  const results = okResults();
+  results[VM_KEY] = { code: 0, stdout: VM_STAT_SAMPLE.replace("16384 bytes", "0 bytes"), stderr: "" };
+  await assert.rejects(sample(stubRun(results).run), /unexpected vm_stat output: page size must be a positive integer/);
 });
 
 test("sample runs every tool by absolute path, never by a PATH lookup", async () => {
   const stub = stubRun(okResults());
   await sample(stub.run);
-  assert.deepEqual(stub.calls.map((key) => key.split(" ")[0]).sort(), ["/bin/df", "/usr/bin/memory_pressure", "/usr/bin/vm_stat", "/usr/sbin/sysctl"]);
+  assert.deepEqual(stub.calls.map((key) => key.split(" ")[0]).sort(), [
+    "/bin/df",
+    "/usr/bin/memory_pressure",
+    "/usr/bin/vm_stat",
+    "/usr/sbin/sysctl",
+    "/usr/sbin/sysctl",
+  ]);
 });
 
 test("sample still rejects with the command name when df cannot be started", async () => {
@@ -417,6 +528,12 @@ test("sample rejects with the parser's message when vm_stat output is unexpected
   const results = okResults();
   results[VM_KEY] = { code: 0, stdout: "garbage", stderr: "" };
   await assert.rejects(sample(stubRun(results).run), /unexpected vm_stat output/);
+});
+
+test("sample rejects with the parser's message when swap output is unexpected", async () => {
+  const results = okResults();
+  results[SWAP_KEY] = { code: 0, stdout: "garbage\n", stderr: "" };
+  await assert.rejects(sample(stubRun(results).run), /unexpected sysctl -n vm.swapusage output/);
 });
 
 test("sample rejects with the parser's message when df output is unexpected", async () => {
